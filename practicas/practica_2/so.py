@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-
+import hardware
 from hardware import *
 import log
 
@@ -106,6 +106,8 @@ class IoInInterruptionHandler(AbstractInterruptionHandler):
         pcb = {'pc': HARDWARE.cpu.pc} # porque hacemos esto ???
         HARDWARE.cpu.pc = -1   ## dejamos el CPU IDLE
         self.kernel.ioDeviceController.runOperation(pcb, operation)
+        if (not self._kernel.readyQueue.isEmpty()):
+            self._kernel.dispatcher.load(self._kernel.readyQueue.pop(0)) # Le decimos al dispatcher que cargue la siguiente
         log.logger.info(self.kernel.ioDeviceController)
 
 
@@ -113,9 +115,34 @@ class IoOutInterruptionHandler(AbstractInterruptionHandler):
 
     def execute(self, irq):
         pcb = self.kernel.ioDeviceController.getFinishedPCB()
-        HARDWARE.cpu.pc = pcb['pc']
+        # HARDWARE.cpu.pc = pcb['pc'] re de psicópata
         log.logger.info(self.kernel.ioDeviceController)
+        self._kernel.readyQueue.append(pcb)
+        if (HARDWARE.cpu._pc == -1):
+            self._kernel.dispatcher.load(self._kernel.readyQueue.pop(0))
 
+class NewInterruptionHandler(AbstractInterruptionHandler):
+
+    def execute(self, irq):
+        self._kernel.loader.load(irq.program)
+        pcb = # Acá se crea el PCB del proceso y se lo carga en la PCB Table, y devuelva el pcb, y lo guardamos en una variable.
+        readyQueue = self._kernel.readyQueue
+        readyQueue.append(pcb)  # Añadimos el programa a la ready queue.
+
+        if (HARDWARE.cpu._pc == -1):
+            self._kernel.dispatcher.load(readyQueue.pop(0))
+            # HARDWARE.mmu.baseDir = # Preguntamos a la PCB table el basedir. (Iría en el dispatcher)
+            # HARDWARE.cpu._pc = 0 # O iría un fetch de la MMU? (Iría en el dispatcher)x2
+
+class PCB():
+    def __init__(self, pcb, baseDir):
+        self._pcb = pcb
+        self._baseDir = baseDir
+        self._pc = 0
+        self._state = "new"
+
+    @property
+    def pcb(self):
 
 # emulates the core of an Operative System
 class Kernel():
@@ -131,9 +158,17 @@ class Kernel():
         ioOutHandler = IoOutInterruptionHandler(self)
         HARDWARE.interruptVector.register(IO_OUT_INTERRUPTION_TYPE, ioOutHandler)
 
+        newHandler = NewInterruptionHandler(self)
+        HARDWARE.interruptVector.register(NEW_INTERRUPTION_TYPE, newHandler)
+
         ## controls the Hardware's I/O Device
         self._ioDeviceController = IoDeviceController(HARDWARE.ioDevice)
 
+        self._readyQueue = []
+
+    def popReadyQueue(self):
+        pcb = self._readyQueue.pop(0)
+        pcb.setState("running") # Fijarse esto
 
     @property
     def ioDeviceController(self):
@@ -148,13 +183,14 @@ class Kernel():
 
     ## emulates a "system call" for programs execution
     def run(self, program):
-        self.load_program(program)
-        log.logger.info("\n Executing program: {name}".format(name=program.name))
-        log.logger.info(HARDWARE)
+        # self.load_program(program)
+        # log.logger.info("\n Executing program: {name}".format(name=program.name))
+        # log.logger.info(HARDWARE)
 
         # set CPU program counter at program's first intruction
-        HARDWARE.cpu.pc = 0
-
+        # HARDWARE.cpu.pc = 0
+        newIRQ = IRQ(NEW_INTERRUPTION_TYPE, program)
+        HARDWARE.interruptVector.handle(newIRQ)
 
     def __repr__(self):
         return "Kernel "
