@@ -1,12 +1,104 @@
 #!/usr/bin/env python
-import hardware
+
 from hardware import *
 import log
+from enum import Enum, auto
 
 
+class StatePCB(Enum):
+    NEW = auto()
+    READY = auto()
+    RUNNING = auto()
+    WAITING = auto()
+    TERMINATED = auto()
 
-## emulates a compiled program
-class Program():
+
+class Dispatcher():
+
+    def load(self, pcb):
+        HARDWARE.cpu.pc = pcb.pc
+        HARDWARE.mmu.baseDir = pcb.base_dir
+
+    def save(self, pcb):
+        pcb.pc = HARDWARE.cpu.pc
+        HARDWARE.cpu.pc = -1
+
+
+class PCB():
+
+    def __init__(self, pid, base_dir):
+        self._pid = pid
+        self._base_dir = base_dir
+        self._pc = 0
+        self._state = StatePCB.NEW
+
+    @property
+    def pid(self):
+        return self._pid
+
+    @property
+    def base_dir(self):
+        return self._base_dir
+
+    @property
+    def pc(self):
+        return self._pc
+
+    @pc.setter
+    def pc(self, new_pc):
+        self._pc = new_pc
+
+    @property
+    def state(self):
+        return self._state
+
+    @state.setter
+    def state(self, new_state):
+        self._state = new_state
+
+
+class PCBTable():
+
+    def __init__(self):
+        self._pcbs = dict()
+        self._new_pid = 0
+
+    def get(self, pid):
+        return self._pcbs[pid]
+
+    def add(self, pcb):
+        self._pcbs[pcb.pid] = pcb
+
+    def remove(self, pid):
+        self._pcbs.pop(pid)
+
+    def getNewPID(self):
+        pid = self._new_pid
+        self._new_pid += 1
+        return pid
+
+
+class Loader():
+
+    def __init__(self):
+        self._next_dir_to_load = 0
+
+    def load(self, program): # Loads the program in main memory
+        base_dir = self._next_dir_to_load
+        prog_size = len(program.instructions)
+
+        for index in range(0, prog_size):
+            instruction = program.instructions[index]
+            HARDWARE.memory.write(self._next_dir_to_load, instruction)
+            self._next_dir_to_load += 1
+
+        return base_dir
+
+    def can_load_program(self, program):
+        return True # Programs can always load, no memory restrictions
+
+
+class Program(): # Emulates a compiled program
 
     def __init__(self, name, instructions):
         self._name = name
@@ -27,11 +119,9 @@ class Program():
         expanded = []
         for i in instructions:
             if isinstance(i, list):
-                ## is a list of instructions
-                expanded.extend(i)
+                expanded.extend(i) # Is a list of instructions
             else:
-                ## a single instr (a String)
-                expanded.append(i)
+                expanded.append(i) # A single instr (a String)
 
         ## now test if last instruction is EXIT
         ## if not... add an EXIT as final instruction
@@ -55,10 +145,16 @@ class IoDeviceController():
 
     def runOperation(self, pcb, instruction):
         pair = {'pcb': pcb, 'instruction': instruction}
-        # append: adds the element at the end of the queue
-        self._waiting_queue.append(pair)
-        # try to send the instruction to hardware's device (if is idle)
-        self.__load_from_waiting_queue_if_apply()
+        self._waiting_queue.append(pair) # append: adds the element at the end of the queue
+        self.__load_from_waiting_queue_if_apply() # try to send the instruction to hardware's device (if is idle)
+
+    def __load_from_waiting_queue_if_apply(self):
+        if (len(self._waiting_queue) > 0) and self._device.is_idle:
+            pair = self._waiting_queue.pop(0) # pop(): extracts (deletes and return) the first element in queue
+            pcb = pair['pcb']
+            instruction = pair['instruction']
+            self._currentPCB = pcb
+            self._device.execute(instruction)
 
     def getFinishedPCB(self):
         finishedPCB = self._currentPCB
@@ -66,19 +162,12 @@ class IoDeviceController():
         self.__load_from_waiting_queue_if_apply()
         return finishedPCB
 
-    def __load_from_waiting_queue_if_apply(self):
-        if (len(self._waiting_queue) > 0) and self._device.is_idle:
-            ## pop(): extracts (deletes and return) the first element in queue
-            pair = self._waiting_queue.pop(0)
-            #print(pair)
-            pcb = pair['pcb']
-            instruction = pair['instruction']
-            self._currentPCB = pcb
-            self._device.execute(instruction)
-
+    def device_is_idle(self):
+        return self._device.is_idle
 
     def __repr__(self):
         return "IoDeviceController for {deviceID} running: {currentPCB} waiting: {waiting_queue}".format(deviceID=self._device.deviceId, currentPCB=self._currentPCB, waiting_queue=self._waiting_queue)
+
 
 ## emulates the  Interruptions Handlers
 class AbstractInterruptionHandler():
@@ -97,58 +186,55 @@ class KillInterruptionHandler(AbstractInterruptionHandler):
 
     def execute(self, irq):
         log.logger.info(" Program Finished ")
-        HARDWARE.cpu.pc = -1  ## dejamos el CPU IDLE
+        running_pcb = self.kernel.running_pcb
+
+        self.kernel.dispatcher.save(running_pcb)
+        running_pcb.state = StatePCB.TERMINATED
+        # Aca se debería quitar el proceso de la PCB Table pero en este trabajo no se hace por los tests.
+        self.kernel.try_load_next_pcb()
+        self.kernel.check_end()
+
 
 class IoInInterruptionHandler(AbstractInterruptionHandler):
 
     def execute(self, irq):
         operation = irq.parameters
-        pcb = {'pc': HARDWARE.cpu.pc} # porque hacemos esto ???
-        HARDWARE.cpu.pc = -1   ## dejamos el CPU IDLE
-        self.kernel.ioDeviceController.runOperation(pcb, operation)
-        if (not self._kernel.readyQueue.isEmpty()):
-            self._kernel.dispatcher.load(self._kernel.readyQueue.pop(0)) # Le decimos al dispatcher que cargue la siguiente
+        running_pcb = self.kernel.running_pcb
+
+        self.kernel.dispatcher.save(running_pcb)
+        self.kernel.ioDeviceController.runOperation(running_pcb, operation)
+        running_pcb.state = StatePCB.WAITING
+        self.kernel.try_load_next_pcb()
         log.logger.info(self.kernel.ioDeviceController)
 
 
 class IoOutInterruptionHandler(AbstractInterruptionHandler):
 
     def execute(self, irq):
-        pcb = self.kernel.ioDeviceController.getFinishedPCB()
-        # HARDWARE.cpu.pc = pcb['pc'] re de psicópata
+        pcb_waiting = self.kernel.ioDeviceController.getFinishedPCB()
+        self.kernel.add_to_runninng_if_idle(pcb_waiting)
+        self.kernel.check_end()
         log.logger.info(self.kernel.ioDeviceController)
-        self._kernel.readyQueue.append(pcb)
-        if (HARDWARE.cpu._pc == -1):
-            self._kernel.dispatcher.load(self._kernel.readyQueue.pop(0))
+
 
 class NewInterruptionHandler(AbstractInterruptionHandler):
 
     def execute(self, irq):
-        self._kernel.loader.load(irq.program)
-        pcb = # Acá se crea el PCB del proceso y se lo carga en la PCB Table, y devuelva el pcb, y lo guardamos en una variable.
-        readyQueue = self._kernel.readyQueue
-        readyQueue.append(pcb)  # Añadimos el programa a la ready queue.
+        loader = self.kernel.loader
+        program = irq.parameters
 
-        if (HARDWARE.cpu._pc == -1):
-            self._kernel.dispatcher.load(readyQueue.pop(0))
-            # HARDWARE.mmu.baseDir = # Preguntamos a la PCB table el basedir. (Iría en el dispatcher)
-            # HARDWARE.cpu._pc = 0 # O iría un fetch de la MMU? (Iría en el dispatcher)x2
+        if loader.can_load_program(program):
+            pcb_table = self.kernel.pcb_table
+            pcb = PCB(pcb_table.getNewPID(), loader.load(program))
+            pcb_table.add(pcb)
+            self.kernel.add_to_runninng_if_idle(pcb)
 
-class PCB():
-    def __init__(self, pcb, baseDir):
-        self._pcb = pcb
-        self._baseDir = baseDir
-        self._pc = 0
-        self._state = "new"
 
-    @property
-    def pcb(self):
-
-# emulates the core of an Operative System
+# Emulates the core of an Operative System
 class Kernel():
 
     def __init__(self):
-        ## setup interruption handlers
+        # Setup interruption handlers
         killHandler = KillInterruptionHandler(self)
         HARDWARE.interruptVector.register(KILL_INTERRUPTION_TYPE, killHandler)
 
@@ -161,36 +247,74 @@ class Kernel():
         newHandler = NewInterruptionHandler(self)
         HARDWARE.interruptVector.register(NEW_INTERRUPTION_TYPE, newHandler)
 
-        ## controls the Hardware's I/O Device
+        # Controls the Hardware's I/O Device
         self._ioDeviceController = IoDeviceController(HARDWARE.ioDevice)
-
-        self._readyQueue = []
-
-    def popReadyQueue(self):
-        pcb = self._readyQueue.pop(0)
-        pcb.setState("running") # Fijarse esto
+        self._loader = Loader()
+        self._pcb_table = PCBTable()
+        self._dispatcher = Dispatcher()
+        self._ready_queue = []
+        self._running_pcb = None
 
     @property
     def ioDeviceController(self):
         return self._ioDeviceController
 
-    def load_program(self, program):
-        # loads the program in main memory
-        progSize = len(program.instructions)
-        for index in range(0, progSize):
-            inst = program.instructions[index]
-            HARDWARE.memory.write(index, inst)
+    @property
+    def loader(self):
+        return self._loader
 
-    ## emulates a "system call" for programs execution
-    def run(self, program):
-        # self.load_program(program)
-        # log.logger.info("\n Executing program: {name}".format(name=program.name))
-        # log.logger.info(HARDWARE)
+    @property
+    def pcb_table(self):
+        return self._pcb_table
 
-        # set CPU program counter at program's first intruction
-        # HARDWARE.cpu.pc = 0
+    @property
+    def dispatcher(self):
+        return self._dispatcher
+
+    @property
+    def running_pcb(self):
+        return self._running_pcb
+
+    @running_pcb.setter
+    def running_pcb(self, new_pcb):
+        self._running_pcb = new_pcb
+
+    def append_ready_queue(self, pcb):
+        self._ready_queue.append(pcb)
+
+    def is_empty_ready_queue(self):
+        return len(self._ready_queue) == 0
+
+    def ready_queue_pop(self):
+        return self._ready_queue.pop(0)
+
+    def run(self, program): # Emulates a "system call" for programs execution
+        log.logger.info("\n Executing program: {name}".format(name=program.name))
+        log.logger.info(HARDWARE)
         newIRQ = IRQ(NEW_INTERRUPTION_TYPE, program)
         HARDWARE.interruptVector.handle(newIRQ)
+
+    def add_to_runninng_if_idle(self, pcb):
+        if HARDWARE.cpu.pc == -1:  # If CPU is idle
+            self.dispatcher.load(pcb)
+            pcb.state = StatePCB.RUNNING
+            self.running_pcb = pcb
+        else:
+            pcb.state = StatePCB.READY
+            self.append_ready_queue(pcb)
+
+    def try_load_next_pcb(self):
+        if not self.is_empty_ready_queue():
+            next_pcb = self.ready_queue_pop()
+            self.dispatcher.load(next_pcb)
+            next_pcb.state = StatePCB.RUNNING
+            self.running_pcb = next_pcb
+        else:
+            self.running_pcb = None
+
+    def check_end(self):
+        if self.is_empty_ready_queue() and self.running_pcb is None and self.ioDeviceController.device_is_idle():
+            HARDWARE.switchOff()
 
     def __repr__(self):
         return "Kernel "
