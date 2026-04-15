@@ -192,7 +192,7 @@ class KillInterruptionHandler(AbstractInterruptionHandler):
         running_pcb.state = StatePCB.TERMINATED
         # Aca se debería quitar el proceso de la PCB Table pero en este trabajo no se hace por los tests.
         self.kernel.try_load_next_pcb()
-        self.kernel.check_end()
+        # self.kernel.check_end() # Lo comentamos porque en una máquina verdadera la ejecución continúa a pesar de terminarse los programas.
 
 
 class IoInInterruptionHandler(AbstractInterruptionHandler):
@@ -213,7 +213,7 @@ class IoOutInterruptionHandler(AbstractInterruptionHandler):
     def execute(self, irq):
         pcb_waiting = self.kernel.ioDeviceController.getFinishedPCB()
         self.kernel.add_to_runninng_if_idle(pcb_waiting)
-        self.kernel.check_end()
+        # self.kernel.check_end() # Lo comentamos porque en una máquina verdadera la ejecución continúa a pesar de terminarse los programas.
         log.logger.info(self.kernel.ioDeviceController)
 
 
@@ -312,7 +312,7 @@ class Kernel():
         else:
             self.running_pcb = None
 
-    def check_end(self):
+    def check_end(self): # En una máquina verdadera la ejecución continúa a pesar de terminarse los programas.
         if self.is_empty_ready_queue() and self.running_pcb is None and self.ioDeviceController.device_is_idle():
             HARDWARE.switchOff()
 
