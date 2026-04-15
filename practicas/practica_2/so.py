@@ -26,11 +26,11 @@ class Dispatcher():
 
 class PCB():
 
-    def __init__(self, pid, base_dir, pc, state):
+    def __init__(self, pid, base_dir):
         self._pid = pid
         self._base_dir = base_dir
-        self._pc = pc
-        self._state = state
+        self._pc = 0
+        self._state = StatePCB.NEW
 
     @property
     def pid(self):
@@ -191,16 +191,7 @@ class KillInterruptionHandler(AbstractInterruptionHandler):
         self.kernel.dispatcher.save(running_pcb)
         running_pcb.state = StatePCB.TERMINATED
         # Aca se debería quitar el proceso de la PCB Table pero en este trabajo no se hace por los tests.
-
-        if not self.kernel.is_empty_ready_queue():
-            next_pcb = self.kernel.ready_queue_pop()
-            self.kernel.dispatcher.load(next_pcb)
-            next_pcb.state = StatePCB.RUNNING
-            self.kernel.running_pcb = next_pcb
-        else:
-            self.kernel.running_pcb = None
-            HARDWARE.cpu.pc = -1
-
+        self.kernel.try_load_next_pcb()
         self.kernel.check_end()
 
 
@@ -213,16 +204,7 @@ class IoInInterruptionHandler(AbstractInterruptionHandler):
         self.kernel.dispatcher.save(running_pcb)
         self.kernel.ioDeviceController.runOperation(running_pcb, operation)
         running_pcb.state = StatePCB.WAITING
-
-        if not self.kernel.is_empty_ready_queue():
-            next_pcb = self.kernel.ready_queue_pop()
-            self.kernel.dispatcher.load(next_pcb)
-            next_pcb.state = StatePCB.RUNNING
-            self.kernel.running_pcb = next_pcb
-        else:
-            self.kernel.running_pcb = None
-            HARDWARE.cpu.pc = -1
-
+        self.kernel.try_load_next_pcb()
         log.logger.info(self.kernel.ioDeviceController)
 
 
@@ -230,15 +212,7 @@ class IoOutInterruptionHandler(AbstractInterruptionHandler):
 
     def execute(self, irq):
         pcb_waiting = self.kernel.ioDeviceController.getFinishedPCB()
-
-        if HARDWARE.cpu.pc == -1:  # If CPU is idle
-            self.kernel.dispatcher.load(pcb_waiting)
-            pcb_waiting.state = StatePCB.RUNNING
-            self.kernel.running_pcb = pcb_waiting
-        else:
-            pcb_waiting.state = StatePCB.READY
-            self.kernel.append_ready_queue(pcb_waiting)
-
+        self.kernel.add_to_runninng_if_idle(pcb_waiting)
         self.kernel.check_end()
         log.logger.info(self.kernel.ioDeviceController)
 
@@ -251,18 +225,9 @@ class NewInterruptionHandler(AbstractInterruptionHandler):
 
         if loader.can_load_program(program):
             pcb_table = self.kernel.pcb_table
-            base_dir = loader.load(program)
-
-            pcb = PCB(pcb_table.getNewPID(), base_dir, 0, StatePCB.NEW)
+            pcb = PCB(pcb_table.getNewPID(), loader.load(program))
             pcb_table.add(pcb)
-
-            if HARDWARE.cpu.pc == -1: # If CPU is idle
-                self.kernel.dispatcher.load(pcb)
-                pcb.state = StatePCB.RUNNING
-                self.kernel.running_pcb = pcb
-            else:
-                pcb.state = StatePCB.READY
-                self.kernel.append_ready_queue(pcb)
+            self.kernel.add_to_runninng_if_idle(pcb)
 
 
 # Emulates the core of an Operative System
@@ -328,6 +293,24 @@ class Kernel():
         log.logger.info(HARDWARE)
         newIRQ = IRQ(NEW_INTERRUPTION_TYPE, program)
         HARDWARE.interruptVector.handle(newIRQ)
+
+    def add_to_runninng_if_idle(self, pcb):
+        if HARDWARE.cpu.pc == -1:  # If CPU is idle
+            self.dispatcher.load(pcb)
+            pcb.state = StatePCB.RUNNING
+            self.running_pcb = pcb
+        else:
+            pcb.state = StatePCB.READY
+            self.append_ready_queue(pcb)
+
+    def try_load_next_pcb(self):
+        if not self.is_empty_ready_queue():
+            next_pcb = self.ready_queue_pop()
+            self.dispatcher.load(next_pcb)
+            next_pcb.state = StatePCB.RUNNING
+            self.running_pcb = next_pcb
+        else:
+            self.running_pcb = None
 
     def check_end(self):
         if self.is_empty_ready_queue() and self.running_pcb is None and self.ioDeviceController.device_is_idle():
