@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistemas Operativos - Simulador</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+
+<body>
+    <header class="app-header">
+        <h1>Sistemas Operativos - Simulador</h1>
+        <div style="display: flex; gap: 1rem; align-items: center;">
+            <div class="tick-display">Scheduler: <span id="scheduler-type">Unknown</span></div>
+            <div class="tick-display">Tick: <span id="tick-counter">0</span></div>
+        </div>
+    </header>
+
+    <main class="dashboard-grid">
+        <!-- CPU Status -->
+        <section class="panel" id="cpu-panel">
+            <h2>CPU</h2>
+            <div class="metrics">
+                <div class="metric">
+                    <span class="label">PC</span>
+                    <span class="value" id="cpu-pc">-1</span>
+                </div>
+                <div class="metric">
+                    <span class="label">Running PID</span>
+                    <span class="value" id="cpu-pid">None</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- Device Status -->
+        <section class="panel" id="device-panel">
+            <h2>I/O Device</h2>
+            <div class="metrics">
+                <div class="metric">
+                    <span class="label">Device</span>
+                    <span class="value" id="device-id">-</span>
+                </div>
+                <div class="metric">
+                    <span class="label">Status</span>
+                    <span class="value status-badge" id="device-status">Idle</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- PCB Table -->
+        <section class="panel span-2" id="pcb-table-panel">
+            <h2>PCB Table</h2>
+            <div class="table-container">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>PID</th>
+                            <th>State</th>
+                            <th>PC</th>
+                            <th>Base Dir</th>
+                        </tr>
+                    </thead>
+                    <tbody id="pcb-table-body">
+                        <!-- Auto-generado -->
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- Memory -->
+        <section class="panel span-2" id="memory-panel">
+            <h2>Main Memory</h2>
+            <div class="memory-grid" id="memory-grid">
+                <!-- Auto-generado -->
+            </div>
+        </section>
+
+        <!-- Ready Queue -->
+        <section class="panel" id="ready-queue-panel">
+            <h2>Ready Queue</h2>
+            <ul class="queue-list" id="ready-queue">
+                <!-- Auto-generado -->
+            </ul>
+        </section>
+
+        <!-- Waiting Queue -->
+        <section class="panel" id="waiting-queue-panel">
+            <h2>I/O Waiting Queue</h2>
+            <ul class="queue-list" id="waiting-queue">
+                <!-- Auto-generado -->
+            </ul>
+        </section>
+
+        <!-- Gantt -->
+        <section class="panel span-full" id="gantt-panel">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+                <h2 style="margin-bottom: 0; border-bottom: none; padding-bottom: 0;">Gantt</h2>
+                <button id="export-gantt-btn"
+                    style="background-color: var(--accent); color: white; border: none; padding: 0.5rem 1rem; border-radius: 0.25rem; cursor: pointer; font-weight: 600;">Export
+                    TXT</button>
+            </div>
+            <div class="gantt-container" id="gantt-container">
+                <!-- Auto-generado -->
+            </div>
+        </section>
+
+    </main>
+
+    <script src="app.js"></script>
+</body>
+
+</html>

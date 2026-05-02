@@ -1,6 +1,9 @@
 from hardware import *
 from so import *
 import log
+import sys
+sys.path.append('../utils')
+import gui_server
 
 
 ##
@@ -18,6 +21,8 @@ if __name__ == '__main__':
 
     # "booteamos" el sistema operativo
     kernel = Kernel()
+
+    gui_server.run_in_background(kernel)
 
     # Ahora vamos a intentar ejecutar 3 programas a la vez
     prg1 = Program("prg1.exe", [ASM.CPU(2), ASM.IO(), ASM.CPU(3), ASM.IO(), ASM.CPU(2)])

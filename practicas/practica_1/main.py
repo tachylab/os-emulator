@@ -1,5 +1,8 @@
 from so import *
 import log
+import sys
+sys.path.append('../utils')
+import gui_server
 
 
 ##
@@ -18,6 +21,8 @@ if __name__ == '__main__':
     ## new create the Operative System Kernel
     # "booteamos" el sistema operativo
     kernel = Kernel()
+
+    gui_server.run_in_background(kernel)
 
     # Ahora vamos a intentar ejecutar un lote (batch) de 3 programas
     ###################
