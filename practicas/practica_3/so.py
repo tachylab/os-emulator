@@ -1,8 +1,11 @@
 #!/usr/bin/env python
+from typing import override
 
 from hardware import *
 import log
 from enum import Enum, auto
+from abc import ABC, abstractmethod
+
 
 
 class StatePCB(Enum):
@@ -26,11 +29,12 @@ class Dispatcher():
 
 class PCB():
 
-    def __init__(self, pid, base_dir):
+    def __init__(self, pid, base_dir, priority):
         self._pid = pid
         self._base_dir = base_dir
         self._pc = 0
         self._state = StatePCB.NEW
+        self._priority = priority
 
     @property
     def pid(self):
@@ -55,6 +59,10 @@ class PCB():
     @state.setter
     def state(self, new_state):
         self._state = new_state
+
+    @property
+    def priority(self):
+        return self._priority
 
 
 class PCBTable():
@@ -187,10 +195,7 @@ class KillInterruptionHandler(AbstractInterruptionHandler):
     def execute(self, irq):
         log.logger.info(" Program Finished ")
         running_pcb = self.kernel.running_pcb
-
-        self.kernel.dispatcher.save(running_pcb)
         running_pcb.state = StatePCB.TERMINATED
-        # Aca se debería quitar el proceso de la PCB Table pero en este trabajo no se hace por los tests.
         self.kernel.try_load_next_pcb()
         # self.kernel.check_end() # Lo comentamos porque en una máquina verdadera la ejecución continúa a pesar de terminarse los programas.
 
@@ -200,8 +205,6 @@ class IoInInterruptionHandler(AbstractInterruptionHandler):
     def execute(self, irq):
         operation = irq.parameters
         running_pcb = self.kernel.running_pcb
-
-        self.kernel.dispatcher.save(running_pcb)
         self.kernel.ioDeviceController.runOperation(running_pcb, operation)
         running_pcb.state = StatePCB.WAITING
         self.kernel.try_load_next_pcb()
@@ -212,7 +215,7 @@ class IoOutInterruptionHandler(AbstractInterruptionHandler):
 
     def execute(self, irq):
         pcb_waiting = self.kernel.ioDeviceController.getFinishedPCB()
-        self.kernel.add_to_runninng_if_idle(pcb_waiting)
+        self.kernel.add_to_running_if_idle(pcb_waiting)
         # self.kernel.check_end() # Lo comentamos porque en una máquina verdadera la ejecución continúa a pesar de terminarse los programas.
         log.logger.info(self.kernel.ioDeviceController)
 
@@ -220,14 +223,66 @@ class IoOutInterruptionHandler(AbstractInterruptionHandler):
 class NewInterruptionHandler(AbstractInterruptionHandler):
 
     def execute(self, irq):
+        parameters = irq.parameters
+        program = parameters['program']
+        priority = parameters['priority']
         loader = self.kernel.loader
-        program = irq.parameters
 
         if loader.can_load_program(program):
             pcb_table = self.kernel.pcb_table
-            pcb = PCB(pcb_table.getNewPID(), loader.load(program))
+            pcb = PCB(pcb_table.getNewPID(), loader.load(program), priority)
             pcb_table.add(pcb)
-            self.kernel.add_to_runninng_if_idle(pcb)
+            self.kernel.add_to_running_if_idle(pcb)
+
+
+class AbastractScheduler(ABC):
+
+    def __init__(self):
+        self._ready_queue = []
+
+    @abstractmethod
+    def add(self, pcb):
+        pass
+
+    def getNext(self):
+        return self._ready_queue.pop(0)
+
+    @abstractmethod
+    def mustExpropiate(self, PCBInCpu, PCBToAdd):
+        pass
+
+    def is_empty_ready_queue(self):
+        return len(self._ready_queue) == 0
+
+class FCFSScheduler(AbastractScheduler):
+
+    def add(self, pcb):
+        self._ready_queue.append(pcb)
+
+    def mustExpropiate(self, PCBInCpu, PCBToAdd):
+        return False
+
+
+class NonPreemptivePriorityScheduler(AbastractScheduler):
+
+    def add(self, pcb):
+        if len(self._ready_queue) == 0:
+            self._ready_queue.append(pcb)
+        else:
+            i = 0
+            while i <= (len(self._ready_queue) - 1) and pcb.priority > self._ready_queue[i].priority: # Se compara si la prioridad del PCB añadir tiene peor prioridad que el PCB i de la RQ.
+                i += 1
+            self._ready_queue.insert(i, pcb)
+
+    def mustExpropiate(self, PCBInCpu, PCBToAdd):
+        return False
+
+
+class PreemptivePriorityScheduler(NonPreemptivePriorityScheduler):
+
+    @override
+    def mustExpropiate(self, PCBInCpu, PCBToAdd):
+        return PCBToAdd.priority < PCBInCpu.priority
 
 
 # Emulates the core of an Operative System
@@ -252,7 +307,7 @@ class Kernel():
         self._loader = Loader()
         self._pcb_table = PCBTable()
         self._dispatcher = Dispatcher()
-        self._ready_queue = []
+        self._scheduler = PreemptivePriorityScheduler()
         self._running_pcb = None
 
     @property
@@ -279,41 +334,50 @@ class Kernel():
     def running_pcb(self, new_pcb):
         self._running_pcb = new_pcb
 
-    def append_ready_queue(self, pcb):
-        self._ready_queue.append(pcb)
+    @property
+    def scheduler(self):
+        return self._scheduler
 
-    def is_empty_ready_queue(self):
-        return len(self._ready_queue) == 0
-
-    def ready_queue_pop(self):
-        return self._ready_queue.pop(0)
-
-    def run(self, program): # Emulates a "system call" for programs execution
+    def run(self, program, priority): # Emulates a "system call" for programs execution
         log.logger.info("\n Executing program: {name}".format(name=program.name))
         log.logger.info(HARDWARE)
-        newIRQ = IRQ(NEW_INTERRUPTION_TYPE, program)
+        parameters = {'program': program, 'priority': priority}
+        newIRQ = IRQ(NEW_INTERRUPTION_TYPE, parameters)
         HARDWARE.interruptVector.handle(newIRQ)
 
-    def add_to_runninng_if_idle(self, pcb):
+    def add_to_running_if_idle(self, pcb):
         if HARDWARE.cpu.pc == -1:  # If CPU is idle
-            self.dispatcher.load(pcb)
-            pcb.state = StatePCB.RUNNING
-            self.running_pcb = pcb
+            self.context_switch(pcb)
         else:
-            pcb.state = StatePCB.READY
-            self.append_ready_queue(pcb)
+            self.add_if_can_expropiate(pcb)
+
+    def add_if_can_expropiate(self, pcb_to_add):
+        old_pcb = self.running_pcb
+        if self._scheduler.mustExpropiate(old_pcb, pcb_to_add):
+            self.dispatcher.save(old_pcb)
+            self.context_switch(pcb_to_add)
+            self._scheduler.add(old_pcb)
+        else:
+            pcb_to_add.state = StatePCB.READY
+            self._scheduler.add(pcb_to_add)
+
+    def context_switch(self, pcb_to_add):
+        self.dispatcher.load(pcb_to_add)
+        pcb_to_add.state = StatePCB.RUNNING
+        self.running_pcb = pcb_to_add
 
     def try_load_next_pcb(self):
-        if not self.is_empty_ready_queue():
-            next_pcb = self.ready_queue_pop()
-            self.dispatcher.load(next_pcb)
-            next_pcb.state = StatePCB.RUNNING
-            self.running_pcb = next_pcb
+        old_pcb = self.running_pcb
+        self.dispatcher.save(old_pcb)
+
+        if not self._scheduler.is_empty_ready_queue():
+            next_pcb = self._scheduler.getNext()
+            self.context_switch(next_pcb)
         else:
             self.running_pcb = None
 
     def check_end(self): # En una máquina verdadera la ejecución continúa a pesar de terminarse los programas.
-        if self.is_empty_ready_queue() and self.running_pcb is None and self.ioDeviceController.device_is_idle():
+        if self._scheduler.is_empty_ready_queue() and self.running_pcb is None and self.ioDeviceController.device_is_idle():
             HARDWARE.switchOff()
 
     def __repr__(self):
