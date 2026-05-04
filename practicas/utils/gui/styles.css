@@ -61,6 +61,41 @@ h2 {
     border: 1px solid var(--border-color);
 }
 
+.controls-group {
+    display: flex;
+    gap: 0.5rem;
+    background-color: var(--bg-color);
+    padding: 0.25rem;
+    border-radius: 0.375rem;
+    border: 1px solid var(--border-color);
+}
+
+.control-btn {
+    background-color: transparent;
+    color: var(--text-primary);
+    border: none;
+    padding: 0.5rem 1rem;
+    border-radius: 0.25rem;
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 0.875rem;
+    transition: all 0.2s;
+    min-width: 80px;
+}
+
+.control-btn:hover {
+    background-color: var(--border-color);
+}
+
+.control-btn#play-pause-btn {
+    background-color: var(--accent);
+    color: white;
+}
+
+.control-btn#play-pause-btn.paused {
+    background-color: var(--warning);
+}
+
 .dashboard-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));

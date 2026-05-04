@@ -12,6 +12,12 @@
     <header class="app-header">
         <h1>Sistemas Operativos - Simulador</h1>
         <div style="display: flex; gap: 1rem; align-items: center;">
+            <div class="controls-group">
+                <button id="play-pause-btn" class="control-btn" title="Play/Pause">
+                    <span id="play-pause-icon">Pause</span>
+                </button>
+                <button id="step-btn" class="control-btn" title="Step One Tick">Step</button>
+            </div>
             <div class="tick-display">Scheduler: <span id="scheduler-type">Unknown</span></div>
             <div class="tick-display">Tick: <span id="tick-counter">0</span></div>
         </div>

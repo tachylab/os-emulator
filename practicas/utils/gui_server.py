@@ -28,6 +28,25 @@ class GUIHandler(http.server.SimpleHTTPRequestHandler):
         else:
             super().do_GET()
 
+    def do_POST(self):
+        if self.path == '/api/clock/pause':
+            if _kernel and hasattr(_kernel, 'pause'):
+                _kernel.pause()
+            self.send_response(204)
+            self.end_headers()
+        elif self.path == '/api/clock/resume':
+            if _kernel and hasattr(_kernel, 'resume'):
+                _kernel.resume()
+            self.send_response(204)
+            self.end_headers()
+        elif self.path == '/api/clock/step':
+            if _kernel and hasattr(_kernel, 'step'):
+                _kernel.step()
+            self.send_response(204)
+            self.end_headers()
+        else:
+            self.send_error(404)
+
     def get_system_state(self):
         # Serializa el hardware
         memory_cells = getattr(HARDWARE.memory, '_cells', [])
@@ -52,8 +71,10 @@ class GUIHandler(http.server.SimpleHTTPRequestHandler):
         pcb_table = []
         
         scheduler_type = "Unknown"
+        clock_paused = False
         
         if _kernel:
+            clock_paused = getattr(_kernel, 'clock_paused', False)
             if hasattr(_kernel, 'scheduler'):
                 scheduler_type = type(_kernel.scheduler).__name__
                 
@@ -107,7 +128,8 @@ class GUIHandler(http.server.SimpleHTTPRequestHandler):
                 "ready_queue": ready_queue,
                 "waiting_queue": waiting_queue,
                 "pcb_table": pcb_table,
-                "scheduler_type": scheduler_type
+                "scheduler_type": scheduler_type,
+                "clock_paused": clock_paused
             },
             "gantt_history": gantt_history
         }

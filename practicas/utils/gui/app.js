@@ -43,6 +43,26 @@ function updateDashboard(state) {
 
     currentGanttHistory = state.gantt_history;
     renderGanttChart(state.gantt_history);
+
+    updateClockUI(state.kernel.clock_paused);
+}
+
+function updateClockUI(isPaused) {
+    const btn = document.getElementById('play-pause-btn');
+    const icon = document.getElementById('play-pause-icon');
+    const stepBtn = document.getElementById('step-btn');
+
+    if (isPaused) {
+        btn.classList.add('paused');
+        icon.textContent = 'Play';
+        stepBtn.disabled = false;
+        stepBtn.style.opacity = '1';
+    } else {
+        btn.classList.remove('paused');
+        icon.textContent = 'Pause';
+        stepBtn.disabled = true;
+        stepBtn.style.opacity = '0.5';
+    }
 }
 
 function renderMemory(memoryArray, currentPc) {
@@ -208,6 +228,23 @@ function renderGanttChart(history) {
 setInterval(fetchState, 500);
 
 fetchState();
+
+let isClockPaused = false;
+
+document.getElementById('play-pause-btn').addEventListener('click', async () => {
+    const endpoint = isClockPaused ? '/api/clock/resume' : '/api/clock/pause';
+    try {
+        await fetch(endpoint, { method: 'POST' });
+        isClockPaused = !isClockPaused;
+        updateClockUI(isClockPaused);
+    } catch (e) { console.error(e); }
+});
+
+document.getElementById('step-btn').addEventListener('click', async () => {
+    try {
+        await fetch('/api/clock/step', { method: 'POST' });
+    } catch (e) { console.error(e); }
+});
 
 document.getElementById('export-gantt-btn').addEventListener('click', () => {
     if (!currentGanttHistory || currentGanttHistory.length === 0) return;
