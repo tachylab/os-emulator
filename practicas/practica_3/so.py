@@ -444,6 +444,7 @@ class Kernel():
         old_pcb = self.running_pcb
         if self._scheduler.mustExpropiate(old_pcb, pcb_to_add):
             self.dispatcher.save(old_pcb)
+            old_pcb.state = StatePCB.READY 
             self.context_switch(pcb_to_add)
             self._scheduler.add(old_pcb)
         else:
