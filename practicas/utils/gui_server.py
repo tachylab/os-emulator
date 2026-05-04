@@ -10,58 +10,7 @@ from typing import Any
 # Referencia global al kernel
 _kernel: Any = None
 
-class GanttTracker:
-    def __init__(self):
-        self.history = []
-        self.idle_count = 0
-        self.stopped = False
 
-    def tick(self, tickNbr):
-        if self.stopped:
-            return
-
-        global _kernel
-        running_pid = "Idle"
-        ready_pids = []
-        waiting_pids = []
-
-        if _kernel:
-            if hasattr(_kernel, 'running_pcb') and _kernel.running_pcb:
-                running_pid = str(_kernel.running_pcb.pid)
-            
-            if hasattr(_kernel, '_ready_queue'):
-                ready_pids = [str(pcb.pid) for pcb in _kernel._ready_queue]
-                
-            if hasattr(_kernel, 'ioDeviceController') and hasattr(_kernel.ioDeviceController, '_waiting_queue'):
-                waiting_pids = [str(pair['pcb'].pid) for pair in _kernel.ioDeviceController._waiting_queue]
-
-            elif hasattr(_kernel, '_programs') and not hasattr(_kernel, 'pcb_table'):
-                # Compatibilidad con practica_1
-                if _kernel._programs and getattr(HARDWARE.cpu, 'pc', -1) > -1:
-                    for i, prog in enumerate(_kernel._programs):
-                        pid = getattr(prog, 'name', f'Prog-{i}')
-                        if i == 0:
-                            running_pid = pid
-                        else:
-                            ready_pids.append(pid)
-
-        if running_pid == "Idle" and not ready_pids and not waiting_pids:
-            self.idle_count += 1
-        else:
-            self.idle_count = 0
-
-        if self.idle_count > 4:
-            self.stopped = True
-            return
-
-        self.history.append({
-            "tick": tickNbr,
-            "running": running_pid,
-            "ready": ready_pids,
-            "waiting": waiting_pids
-        })
-
-gantt_tracker = GanttTracker()
 
 class GUIHandler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
@@ -140,6 +89,8 @@ class GUIHandler(http.server.SimpleHTTPRequestHandler):
                         ready_queue.append(fake_pcb)
                     pcb_table.append(fake_pcb)
             
+            gantt_history = getattr(_kernel, 'gantt_history', [])
+            
         return {
             "hardware": {
                 "cpu_pc": cpu_pc,
@@ -158,7 +109,7 @@ class GUIHandler(http.server.SimpleHTTPRequestHandler):
                 "pcb_table": pcb_table,
                 "scheduler_type": scheduler_type
             },
-            "gantt_history": gantt_tracker.history
+            "gantt_history": gantt_history
         }
 
     @staticmethod
@@ -173,9 +124,6 @@ class GUIHandler(http.server.SimpleHTTPRequestHandler):
 def start_server(kernel, port=8000):
     global _kernel
     _kernel = kernel
-    
-    if hasattr(HARDWARE, 'clock'):
-        HARDWARE.clock.addSubscriber(gantt_tracker)
     
     socketserver.TCPServer.allow_reuse_address = True
     handler = GUIHandler

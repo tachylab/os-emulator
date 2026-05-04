@@ -235,6 +235,35 @@ class NewInterruptionHandler(AbstractInterruptionHandler):
             self.kernel.add_to_running_if_idle(pcb)
 
 
+class StatInterruptionHandler(AbstractInterruptionHandler):
+
+    def execute(self, irq):
+        tick = HARDWARE.clock.currentTick
+        
+        running_pid = "Idle"
+        if self.kernel.running_pcb:
+            running_pid = str(self.kernel.running_pcb.pid)
+            
+        ready_pids = [str(pcb.pid) for pcb in self.kernel.scheduler._ready_queue]
+        
+        waiting_pids = [str(pair['pcb'].pid) for pair in self.kernel.ioDeviceController._waiting_queue]
+        
+        self.kernel.add_gantt_entry({
+            "tick": tick,
+            "running": running_pid,
+            "ready": ready_pids,
+            "waiting": waiting_pids
+        })
+
+        if running_pid == "Idle" and not ready_pids and self.kernel.ioDeviceController.device_is_idle():
+            self.kernel.idle_count += 1
+        else:
+            self.kernel.idle_count = 0
+
+        if self.kernel.idle_count >= 4:
+            HARDWARE.switchOff()
+
+
 class AbastractScheduler(ABC):
 
     def __init__(self):
@@ -302,13 +331,20 @@ class Kernel():
         newHandler = NewInterruptionHandler(self)
         HARDWARE.interruptVector.register(NEW_INTERRUPTION_TYPE, newHandler)
 
+        statHandler = StatInterruptionHandler(self)
+        HARDWARE.interruptVector.register(STAT_INTERRUPTION_TYPE, statHandler)
+
         # Controls the Hardware's I/O Device
         self._ioDeviceController = IoDeviceController(HARDWARE.ioDevice)
         self._loader = Loader()
         self._pcb_table = PCBTable()
         self._dispatcher = Dispatcher()
         self._scheduler = PreemptivePriorityScheduler()
-        self._running_pcb = None
+        self.running_pcb = None
+        self._gantt_history = []
+        self._idle_count = 0
+        
+        HARDWARE.cpu.enable_stats = True
 
     @property
     def ioDeviceController(self):
@@ -337,6 +373,21 @@ class Kernel():
     @property
     def scheduler(self):
         return self._scheduler
+
+    @property
+    def gantt_history(self):
+        return self._gantt_history
+
+    def add_gantt_entry(self, entry):
+        self._gantt_history.append(entry)
+
+    @property
+    def idle_count(self):
+        return self._idle_count
+
+    @idle_count.setter
+    def idle_count(self, value):
+        self._idle_count = value
 
     def run(self, program, priority): # Emulates a "system call" for programs execution
         log.logger.info("\n Executing program: {name}".format(name=program.name))
