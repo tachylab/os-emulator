@@ -305,7 +305,14 @@ document.getElementById('step-btn').addEventListener('click', async () => {
 document.getElementById('export-gantt-btn').addEventListener('click', () => {
     if (!currentGanttHistory || currentGanttHistory.length === 0) return;
 
-    let txt = "Gantt\n=======\n\n";
+    const title = document.querySelector('.brand h1').textContent;
+    const scheduler = document.getElementById('scheduler-type').textContent;
+
+    let txt = `${title}\n`;
+    txt += `Scheduler: ${scheduler}\n`;
+    txt += "=".repeat(Math.max(title.length, scheduler.length + 14)) + "\n\n";
+
+    txt += "Gantt\n=======\n\n";
 
     const pidsSet = new Set();
     currentGanttHistory.forEach(entry => {
@@ -316,7 +323,7 @@ document.getElementById('export-gantt-btn').addEventListener('click', () => {
 
     const sortedPids = Array.from(pidsSet).sort((a, b) => parseInt(a) - parseInt(b));
 
-    txt += "Process".padEnd(10) + "|";
+    txt += "Proceso".padEnd(10) + "|";
     currentGanttHistory.forEach(entry => {
         txt += ` ${entry.tick.toString().padStart(5)} |`;
     });
