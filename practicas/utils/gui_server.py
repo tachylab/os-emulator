@@ -81,15 +81,17 @@ class GUIHandler(http.server.SimpleHTTPRequestHandler):
             if hasattr(_kernel, 'running_pcb') and _kernel.running_pcb:
                 running_pcb = self.serialize_pcb(_kernel.running_pcb)
             
-            if hasattr(_kernel, '_ready_queue'):
-                ready_queue = [self.serialize_pcb(pcb) for pcb in _kernel._ready_queue]
+            if hasattr(_kernel, 'scheduler') and hasattr(_kernel.scheduler, '_ready_queue'):
+                ready_queue = [self.serialize_pcb(pcb) for pcb in _kernel.scheduler._ready_queue]
             
-            if hasattr(_kernel, 'ioDeviceController') and hasattr(_kernel.ioDeviceController, '_waiting_queue'):
-                for pair in _kernel.ioDeviceController._waiting_queue:
-                    waiting_queue.append({
-                        "pcb": self.serialize_pcb(pair['pcb']),
-                        "instruction": pair['instruction']
-                    })
+            if hasattr(_kernel, 'ioDeviceController'):
+                # Incluimos los que están esperando en la cola
+                if hasattr(_kernel.ioDeviceController, '_waiting_queue'):
+                    for pair in _kernel.ioDeviceController._waiting_queue:
+                        waiting_queue.append({
+                            "pcb": self.serialize_pcb(pair['pcb']),
+                            "instruction": pair['instruction']
+                        })
                 
             if hasattr(_kernel, 'pcb_table') and hasattr(_kernel.pcb_table, '_pcbs'):
                 pcb_table = [self.serialize_pcb(pcb) for pid, pcb in _kernel.pcb_table._pcbs.items()]
