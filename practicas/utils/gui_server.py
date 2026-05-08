@@ -53,6 +53,15 @@ class GUIHandler(http.server.SimpleHTTPRequestHandler):
                 _kernel.shell.execute(command)
             self.send_response(204)
             self.end_headers()
+        elif self.path == '/api/kernel/scheduler':
+            content_length = int(self.headers['Content-Length'])
+            post_data = self.rfile.read(content_length)
+            data = json.loads(post_data)
+            scheduler_type = data.get('type', '')
+            if _kernel:
+                _kernel.change_scheduler(scheduler_type)
+            self.send_response(204)
+            self.end_headers()
         else:
             self.send_error(404)
 

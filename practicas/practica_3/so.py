@@ -223,7 +223,6 @@ class IoOutInterruptionHandler(AbstractInterruptionHandler):
     def execute(self, irq):
         pcb_waiting = self.kernel.ioDeviceController.getFinishedPCB()
         self.kernel.add_to_running_if_idle(pcb_waiting)
-        # self.kernel.check_end() # Lo comentamos porque en una máquina verdadera la ejecución continúa a pesar de terminarse los programas.
         log.logger.info(self.kernel.ioDeviceController)
 
 
@@ -369,6 +368,25 @@ class Kernel():
 
         self.simulation = SimulationControls(self)
         self.shell = Shell(self)
+
+    def change_scheduler(self, scheduler_type):
+        old_ready_queue = []
+        if self._scheduler:
+            old_ready_queue = self._scheduler._ready_queue
+            self._scheduler._ready_queue = [] # Clear it before migrating
+        
+        if scheduler_type == "FCFS":
+            self._scheduler = FCFSScheduler()
+        elif scheduler_type == "Priority":
+            self._scheduler = NonPreemptivePriorityScheduler()
+        elif scheduler_type == "PreemptivePriority":
+            self._scheduler = PreemptivePriorityScheduler()
+        
+        # Migrate ready queue
+        for pcb in old_ready_queue:
+            self._scheduler.add(pcb)
+        
+        log.logger.info(f"Scheduler changed to: {scheduler_type}")
 
     @property
     def clock_paused(self):

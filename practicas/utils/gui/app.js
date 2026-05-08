@@ -17,7 +17,14 @@ let isClockPaused = false;
 function updateDashboard(state) {
     document.getElementById('tick-counter').textContent = state.hardware.tick;
     if (state.kernel && state.kernel.scheduler_type) {
-        document.getElementById('scheduler-type').textContent = state.kernel.scheduler_type;
+        const type = state.kernel.scheduler_type;
+        document.getElementById('scheduler-type').textContent = type;
+
+        const selector = document.getElementById('scheduler-selector');
+        const shortName = type.replace('Scheduler', '');
+        if (selector.value !== shortName && Array.from(selector.options).some(o => o.value === shortName)) {
+            selector.value = shortName;
+        }
     }
 
     document.getElementById('cpu-pc').textContent = state.hardware.cpu_pc;
@@ -478,6 +485,19 @@ document.getElementById('console-input').addEventListener('keydown', async (e) =
             input.value = '';
         }
         e.preventDefault();
+    }
+});
+
+document.getElementById('scheduler-selector').addEventListener('change', async (e) => {
+    const type = e.target.value;
+    try {
+        await fetch('/api/kernel/scheduler', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ type, quantum: 3 })
+        });
+    } catch (err) {
+        console.error('Error changing scheduler:', err);
     }
 });
 

@@ -48,13 +48,19 @@ class Shell:
         args = parts[1:]
 
         if cmd == "help":
-            log.logger.info("Available commands: help, run <name> <priority>, ps, ls, kill <pid>, clear, reset, pause, resume, step")
+            log.logger.info("Available commands: help, run <name> <priority>, ps, ls, kill <pid>, clear, reset, pause, resume, step, scheduler <FCFS|Priority|PreemptivePriority>")
         elif cmd == "ls":
             log.logger.info("Available programs: " + ", ".join(self._programs.keys()))
         elif cmd == "ps":
             log.logger.info("PID | State | PC")
             for pid, pcb in self.kernel.pcb_table._pcbs.items():
                 log.logger.info(f"{pid} | {pcb.state.name} | {pcb.pc}")
+        elif cmd == "scheduler":
+            if len(args) < 1:
+                log.logger.error("Usage: scheduler <FCFS|Priority|PreemptivePriority>")
+                return
+            sched_type = args[0]
+            self.kernel.change_scheduler(sched_type)
         elif cmd == "clear":
             self.kernel._console_output.clear()
         elif cmd == "reset":
