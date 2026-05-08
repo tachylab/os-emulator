@@ -5,106 +5,147 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Sistemas Operativos - Simulador</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+        rel="stylesheet">
     <link rel="stylesheet" href="styles.css">
 </head>
 
 <body>
     <header class="app-header">
-        <h1>Sistemas Operativos - Simulador</h1>
-        <div style="display: flex; gap: 1rem; align-items: center;">
-            <div class="tick-display">Scheduler: <span id="scheduler-type">Unknown</span></div>
-            <div class="tick-display">Tick: <span id="tick-counter">0</span></div>
+        <div class="header-content">
+            <div class="brand">
+                <h1>Sistemas Operativos - Simulador</h1>
+            </div>
+
+            <div class="header-actions">
+                <div class="controls-group">
+                    <button id="play-pause-btn" class="control-btn" title="Toggle Simulation">
+                        <span id="play-pause-icon">Pause</span>
+                    </button>
+                    <button id="step-btn" class="control-btn secondary" title="Step One Tick">Step</button>
+                </div>
+
+                <div class="status-indicators">
+                    <div class="status-item">
+                        <span class="label">SCHEDULER</span>
+                        <span id="scheduler-type" class="value">Unknown</span>
+                    </div>
+                    <div class="status-item highlight">
+                        <span class="label">TICK</span>
+                        <span id="tick-counter" class="value">0</span>
+                    </div>
+                </div>
+            </div>
         </div>
     </header>
 
-    <main class="dashboard-grid">
-        <!-- CPU Status -->
-        <section class="panel" id="cpu-panel">
-            <h2>CPU</h2>
-            <div class="metrics">
-                <div class="metric">
-                    <span class="label">PC</span>
-                    <span class="value" id="cpu-pc">-1</span>
+    <main class="compact-dashboard">
+        <div class="dashboard-top-row">
+            <div class="dashboard-col">
+                <h2 class="zone-title">Hardware</h2>
+                <div class="hardware-compact-grid">
+                    <section class="card mini-card" id="cpu-card">
+                        <h3>CPU</h3>
+                        <div class="metrics mini">
+                            <div class="metric">
+                                <span class="label">PID</span>
+                                <span class="value accent" id="cpu-pid">None</span>
+                            </div>
+                            <div class="metric">
+                                <span class="label">PC</span>
+                                <span class="value" id="cpu-pc">0</span>
+                            </div>
+                        </div>
+                    </section>
+                    <section class="card mini-card" id="device-card">
+                        <h3>I/O</h3>
+                        <div class="metrics mini">
+                            <div class="metric">
+                                <span class="label">ID</span>
+                                <span class="value" id="device-id">-</span>
+                            </div>
+                            <div class="metric">
+                                <span id="device-status" class="status-badge idle">Idle</span>
+                            </div>
+                        </div>
+                    </section>
                 </div>
-                <div class="metric">
-                    <span class="label">Running PID</span>
-                    <span class="value" id="cpu-pid">None</span>
-                </div>
-            </div>
-        </section>
-
-        <!-- Device Status -->
-        <section class="panel" id="device-panel">
-            <h2>I/O Device</h2>
-            <div class="metrics">
-                <div class="metric">
-                    <span class="label">Device</span>
-                    <span class="value" id="device-id">-</span>
-                </div>
-                <div class="metric">
-                    <span class="label">Status</span>
-                    <span class="value status-badge" id="device-status">Idle</span>
-                </div>
-            </div>
-        </section>
-
-        <!-- PCB Table -->
-        <section class="panel span-2" id="pcb-table-panel">
-            <h2>PCB Table</h2>
-            <div class="table-container">
-                <table class="data-table">
-                    <thead>
-                        <tr>
-                            <th>PID</th>
-                            <th>State</th>
-                            <th>PC</th>
-                            <th>Base Dir</th>
-                        </tr>
-                    </thead>
-                    <tbody id="pcb-table-body">
+                <section class="card" id="memory-card">
+                    <h3>MEMORY</h3>
+                    <div class="memory-grid compact" id="memory-grid">
                         <!-- Auto-generado -->
-                    </tbody>
-                </table>
+                    </div>
+                </section>
             </div>
-        </section>
 
-        <!-- Memory -->
-        <section class="panel span-2" id="memory-panel">
-            <h2>Main Memory</h2>
-            <div class="memory-grid" id="memory-grid">
-                <!-- Auto-generado -->
+            <div class="dashboard-col">
+                <h2 class="zone-title">Kernel</h2>
+                <section class="card" id="queues-card">
+                    <div class="queues-split">
+                        <div class="queue-sub">
+                            <h3>READY</h3>
+                            <ul class="queue-list mini" id="ready-queue"></ul>
+                        </div>
+                        <div class="queue-sub">
+                            <h3>WAITING</h3>
+                            <ul class="queue-list mini" id="waiting-queue"></ul>
+                        </div>
+                    </div>
+                </section>
+                <section class="card" id="pcb-table-card">
+                    <h3>PCBS</h3>
+                    <div class="table-container mini">
+                        <table class="data-table compact">
+                            <thead>
+                                <tr>
+                                    <th>PID</th>
+                                    <th>STATE</th>
+                                    <th>PC</th>
+                                </tr>
+                            </thead>
+                            <tbody id="pcb-table-body"></tbody>
+                        </table>
+                    </div>
+                </section>
             </div>
-        </section>
 
-        <!-- Ready Queue -->
-        <section class="panel" id="ready-queue-panel">
-            <h2>Ready Queue</h2>
-            <ul class="queue-list" id="ready-queue">
-                <!-- Auto-generado -->
-            </ul>
-        </section>
-
-        <!-- Waiting Queue -->
-        <section class="panel" id="waiting-queue-panel">
-            <h2>I/O Waiting Queue</h2>
-            <ul class="queue-list" id="waiting-queue">
-                <!-- Auto-generado -->
-            </ul>
-        </section>
-
-        <!-- Gantt -->
-        <section class="panel span-full" id="gantt-panel">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
-                <h2 style="margin-bottom: 0; border-bottom: none; padding-bottom: 0;">Gantt</h2>
-                <button id="export-gantt-btn"
-                    style="background-color: var(--accent); color: white; border: none; padding: 0.5rem 1rem; border-radius: 0.25rem; cursor: pointer; font-weight: 600;">Export
-                    TXT</button>
+            <div class="dashboard-col">
+                <h2 class="zone-title">Analysis</h2>
+                <section class="card stats-card">
+                    <h3>STATS</h3>
+                    <div class="table-container mini">
+                        <table class="data-table compact stats-table">
+                            <thead>
+                                <tr>
+                                    <th>PID</th>
+                                    <th>Arrival</th>
+                                    <th>Finish</th>
+                                    <th>T</th>
+                                    <th>W</th>
+                                </tr>
+                            </thead>
+                            <tbody id="stats-table-body"></tbody>
+                            <tfoot id="stats-table-footer"></tfoot>
+                        </table>
+                    </div>
+                </section>
             </div>
-            <div class="gantt-container" id="gantt-container">
-                <!-- Auto-generado -->
-            </div>
-        </section>
+        </div>
 
+        <div class="dashboard-bottom-row">
+            <div class="zone-header">
+                <h2 class="zone-title">GANTT</h2>
+                <button id="export-gantt-btn" class="btn-text">Export TXT</button>
+            </div>
+            <section class="card gantt-card compact">
+                <div class="gantt-scroll-container" id="gantt-container">
+                    <!-- Auto-generado -->
+                </div>
+            </section>
+        </div>
     </main>
 
     <script src="app.js"></script>
