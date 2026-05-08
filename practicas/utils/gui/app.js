@@ -12,6 +12,7 @@ async function fetchState() {
 }
 
 let currentGanttHistory = [];
+let isClockPaused = false;
 
 function updateDashboard(state) {
     document.getElementById('tick-counter').textContent = state.hardware.tick;
@@ -20,7 +21,7 @@ function updateDashboard(state) {
     }
 
     document.getElementById('cpu-pc').textContent = state.hardware.cpu_pc;
-    const runningPid = state.kernel.running_pcb ? state.kernel.running_pcb.pid : 'None';
+    const runningPid = state.kernel.running_pcb ? state.kernel.running_pcb.pid : 'Idle';
     document.getElementById('cpu-pid').textContent = runningPid;
 
     document.getElementById('device-id').textContent = state.hardware.device.id;
@@ -34,15 +35,36 @@ function updateDashboard(state) {
     }
 
     renderMemory(state.hardware.memory, state.hardware.physical_pc);
-
     renderPcbTable(state.kernel.pcb_table);
-
     renderQueue('ready-queue', state.kernel.ready_queue, pcb => `PID ${pcb.pid} (PC: ${pcb.pc})`);
-
-    renderQueue('waiting-queue', state.kernel.waiting_queue, item => `PID ${item.pcb.pid} - Wait: ${item.instruction}`);
+    renderQueue('waiting-queue', state.kernel.waiting_queue, item => `PID ${item.pcb.pid} — ${item.instruction}`);
 
     currentGanttHistory = state.gantt_history;
     renderGanttChart(state.gantt_history);
+
+    const stats = calculateStats(state.gantt_history);
+    renderStatsTable(stats);
+
+    isClockPaused = state.kernel.clock_paused;
+    updateClockUI(isClockPaused);
+}
+
+function updateClockUI(isPaused) {
+    const btn = document.getElementById('play-pause-btn');
+    const icon = document.getElementById('play-pause-icon');
+    const stepBtn = document.getElementById('step-btn');
+
+    if (isPaused) {
+        btn.classList.add('paused');
+        icon.textContent = 'Resume';
+        stepBtn.disabled = false;
+        stepBtn.style.opacity = '1';
+    } else {
+        btn.classList.remove('paused');
+        icon.textContent = 'Pause';
+        stepBtn.disabled = true;
+        stepBtn.style.opacity = '0.5';
+    }
 }
 
 function renderMemory(memoryArray, currentPc) {
@@ -63,10 +85,11 @@ function renderMemory(memoryArray, currentPc) {
 
         const addr = document.createElement('span');
         addr.className = 'addr';
-        addr.textContent = index;
+        addr.textContent = index.toString().padStart(2, '0');
 
         const data = document.createElement('span');
-        data.textContent = val || '-';
+        data.className = 'data';
+        data.textContent = val || '··';
 
         cell.appendChild(addr);
         cell.appendChild(data);
@@ -79,18 +102,16 @@ function renderPcbTable(pcbs) {
     tbody.innerHTML = '';
 
     if (pcbs.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="4" style="text-align: center; color: var(--text-secondary);">No active processes</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="4" style="text-align: center; color: var(--text-muted);">No active processes</td></tr>';
         return;
     }
 
     pcbs.forEach(pcb => {
         const tr = document.createElement('tr');
-
         tr.innerHTML = `
             <td><strong>${pcb.pid}</strong></td>
             <td><span class="status-badge ${pcb.state.toLowerCase()}">${pcb.state}</span></td>
-            <td style="font-family: monospace">${pcb.pc}</td>
-            <td style="font-family: monospace">${pcb.base_dir}</td>
+            <td>${pcb.pc}</td>
         `;
         tbody.appendChild(tr);
     });
@@ -101,7 +122,7 @@ function renderQueue(elementId, items, textFormatter) {
     ul.innerHTML = '';
 
     if (items.length === 0) {
-        ul.innerHTML = '<li style="color: var(--text-secondary); text-align: center; padding: 1rem;">Empty</li>';
+        ul.innerHTML = '<li style="color: var(--text-muted); text-align: center; padding: 1rem; font-size: 0.8rem;">Queue Empty</li>';
         return;
     }
 
@@ -113,16 +134,96 @@ function renderQueue(elementId, items, textFormatter) {
     });
 }
 
-let lastHistoryLength = 0;
-const pidColors = { 'Idle': 'rgba(255, 255, 255, 0.1)' };
+function calculateStats(history) {
+    if (!history || history.length === 0) return [];
+
+    const statsMap = {}; // pid -> { arrival, lastSeen, waitingTicks }
+
+    history.forEach(entry => {
+        const tick = entry.tick;
+        const activeInTick = new Set();
+
+        if (entry.running !== 'Idle') activeInTick.add(entry.running);
+        entry.ready.forEach(pid => {
+            activeInTick.add(pid);
+            if (!statsMap[pid]) statsMap[pid] = { arrival: tick, lastSeen: tick, waitingTicks: 0 };
+            statsMap[pid].waitingTicks++;
+        });
+        entry.waiting.forEach(pid => activeInTick.add(pid));
+
+        if (entry.running !== 'Idle' && !statsMap[entry.running]) {
+            statsMap[entry.running] = { arrival: tick, lastSeen: tick, waitingTicks: 0 };
+        }
+        entry.waiting.forEach(pid => {
+            if (!statsMap[pid]) statsMap[pid] = { arrival: tick, lastSeen: tick, waitingTicks: 0 };
+        });
+
+        activeInTick.forEach(pid => {
+            if (statsMap[pid]) statsMap[pid].lastSeen = tick;
+        });
+    });
+
+    const stats = Object.keys(statsMap).map(pid => {
+        const s = statsMap[pid];
+        const finish = s.lastSeen + 1;
+        const t = finish - s.arrival;
+        const w = s.waitingTicks;
+        return { pid, arrival: s.arrival, finish, t, w };
+    });
+
+    return stats.sort((a, b) => parseInt(a.pid) - parseInt(b.pid));
+}
+
+function renderStatsTable(stats) {
+    const tbody = document.getElementById('stats-table-body');
+    const tfoot = document.getElementById('stats-table-footer');
+    tbody.innerHTML = '';
+    tfoot.innerHTML = '';
+
+    if (stats.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; color: var(--text-muted);">No stats available</td></tr>';
+        return;
+    }
+
+    let totalT = 0;
+    let totalW = 0;
+
+    stats.forEach(s => {
+        totalT += s.t;
+        totalW += s.w;
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+            <td><strong>${s.pid}</strong></td>
+            <td>${s.arrival}</td>
+            <td>${s.finish}</td>
+            <td class="accent">${s.t}</td>
+            <td>${s.w}</td>
+        `;
+        tbody.appendChild(tr);
+    });
+
+    const avgT = (totalT / stats.length).toFixed(2);
+    const avgW = (totalW / stats.length).toFixed(2);
+
+    tfoot.innerHTML = `
+        <tr class="footer-row">
+            <td colspan="3" style="text-align: right; color: var(--text-muted);">AVERAGE:</td>
+            <td class="accent"><strong>${avgT}</strong></td>
+            <td><strong>${avgW}</strong></td>
+        </tr>
+    `;
+}
+
+const pidColors = { 'Idle': 'var(--text-muted)' };
 function getColorForPid(pid) {
     if (pidColors[pid]) return pidColors[pid];
-    const hue = Math.floor(Math.random() * 360);
-    const color = `hsl(${hue}, 70%, 45%)`;
+    const hue = (Array.from(pid.toString()).reduce((a, b) => a + b.charCodeAt(0), 0) * 137) % 360;
+    const color = `hsl(${hue}, 60%, 70%)`;
     pidColors[pid] = color;
     return color;
 }
 
+let lastHistoryLength = 0;
 function renderGanttChart(history) {
     const container = document.getElementById('gantt-container');
     if (!history || history.length === 0) return;
@@ -134,67 +235,50 @@ function renderGanttChart(history) {
         entry.waiting.forEach(pid => pidsSet.add(pid));
     });
 
-    const sortedPids = Array.from(pidsSet).sort();
-
-    let tableHtml = '<table class="gantt-table">';
-
-    tableHtml += '<thead><tr><th>Proceso</th>';
+    const sortedPids = Array.from(pidsSet).sort((a, b) => parseInt(a) - parseInt(b));
+    let tableHtml = '<table class="gantt-table"><thead><tr><th>Process</th>';
     history.forEach(entry => {
         tableHtml += `<th>${entry.tick}</th>`;
     });
     tableHtml += '</tr></thead><tbody>';
 
     sortedPids.forEach(pid => {
-        tableHtml += `<tr><td><strong>${pid}</strong></td>`;
-
+        tableHtml += `<tr><td>${pid}</td>`;
         history.forEach(entry => {
             let cellContent = '';
             let cellClass = '';
-            let cellStyle = '';
+            let style = '';
 
             if (entry.running === pid) {
-                cellContent = '■';
+                cellContent = 'RUN';
                 cellClass = 'gantt-running';
-                cellStyle = `color: ${getColorForPid(pid)};`;
+                style = `color: ${getColorForPid(pid)}`;
             } else if (entry.ready.includes(pid)) {
-                cellContent = '.';
+                cellContent = 'RDY';
                 cellClass = 'gantt-ready';
             } else if (entry.waiting.includes(pid)) {
-                cellContent = 'W';
+                cellContent = 'WAI';
                 cellClass = 'gantt-waiting';
             }
 
-            tableHtml += `<td class="${cellClass}" style="${cellStyle}">${cellContent}</td>`;
+            tableHtml += `<td class="${cellClass}" style="${style}">${cellContent}</td>`;
         });
-
         tableHtml += '</tr>';
     });
 
-    let maxReadySize = 0;
+    tableHtml += '<tr class="gantt-separator"><td colspan="' + (history.length + 1) + '"></td></tr>';
+
+    tableHtml += '<tr><td><strong>READY</strong></td>';
     history.forEach(entry => {
-        if (entry.ready.length > maxReadySize) {
-            maxReadySize = entry.ready.length;
-        }
+        tableHtml += `<td class="gantt-queue-cell">[${entry.ready.join(',')}]</td>`;
     });
+    tableHtml += '</tr>';
 
-    if (maxReadySize > 0) {
-        tableHtml += `<tr class="gantt-separator"><td colspan="${history.length + 1}"></td></tr>`;
-
-        for (let i = 0; i < maxReadySize; i++) {
-            tableHtml += '<tr>';
-            if (i === 0) {
-                tableHtml += '<td><strong>Ready Q</strong></td>';
-            } else {
-                tableHtml += '<td></td>';
-            }
-
-            history.forEach(entry => {
-                let content = entry.ready[i] || '';
-                tableHtml += `<td>${content}</td>`;
-            });
-            tableHtml += '</tr>';
-        }
-    }
+    tableHtml += '<tr><td><strong>WAITING</strong></td>';
+    history.forEach(entry => {
+        tableHtml += `<td class="gantt-queue-cell">[${entry.waiting.join(',')}]</td>`;
+    });
+    tableHtml += '</tr>';
 
     tableHtml += '</tbody></table>';
     container.innerHTML = tableHtml;
@@ -205,14 +289,30 @@ function renderGanttChart(history) {
     }
 }
 
-setInterval(fetchState, 500);
+document.getElementById('play-pause-btn').addEventListener('click', async () => {
+    const endpoint = isClockPaused ? '/api/clock/resume' : '/api/clock/pause';
+    try {
+        await fetch(endpoint, { method: 'POST' });
+    } catch (e) { console.error(e); }
+});
 
-fetchState();
+document.getElementById('step-btn').addEventListener('click', async () => {
+    try {
+        await fetch('/api/clock/step', { method: 'POST' });
+    } catch (e) { console.error(e); }
+});
 
 document.getElementById('export-gantt-btn').addEventListener('click', () => {
     if (!currentGanttHistory || currentGanttHistory.length === 0) return;
 
-    let txt = "Gantt Chart Export\n===================\n\n";
+    const title = document.querySelector('.brand h1').textContent;
+    const scheduler = document.getElementById('scheduler-type').textContent;
+
+    let txt = `${title}\n`;
+    txt += `Scheduler: ${scheduler}\n`;
+    txt += "=".repeat(Math.max(title.length, scheduler.length + 14)) + "\n\n";
+
+    txt += "Gantt\n=======\n\n";
 
     const pidsSet = new Set();
     currentGanttHistory.forEach(entry => {
@@ -221,55 +321,74 @@ document.getElementById('export-gantt-btn').addEventListener('click', () => {
         entry.waiting.forEach(pid => pidsSet.add(pid));
     });
 
-    const sortedPids = Array.from(pidsSet).sort();
+    const sortedPids = Array.from(pidsSet).sort((a, b) => parseInt(a) - parseInt(b));
 
     txt += "Proceso".padEnd(10) + "|";
     currentGanttHistory.forEach(entry => {
-        txt += ` ${entry.tick.toString().padStart(2)} |`;
+        txt += ` ${entry.tick.toString().padStart(5)} |`;
     });
     txt += "\n";
 
-    txt += "-".repeat(11 + currentGanttHistory.length * 5) + "\n";
+    txt += "-".repeat(11 + currentGanttHistory.length * 8) + "\n";
 
     sortedPids.forEach(pid => {
-        txt += pid.padEnd(10) + "|";
+        txt += pid.toString().padEnd(10) + "|";
         currentGanttHistory.forEach(entry => {
             let symbol = "  ";
             if (entry.running === pid) symbol = "##";
             else if (entry.ready.includes(pid)) symbol = "..";
             else if (entry.waiting.includes(pid)) symbol = "WW";
 
-            txt += ` ${symbol} |`;
+            txt += ` ${symbol.padStart(5)} |`;
         });
         txt += "\n";
     });
 
-    let maxReadySize = 0;
+    txt += "-".repeat(11 + currentGanttHistory.length * 8) + "\n";
+
+    txt += "READY".padEnd(10) + "|";
     currentGanttHistory.forEach(entry => {
-        if (entry.ready.length > maxReadySize) {
-            maxReadySize = entry.ready.length;
-        }
+        txt += ` ${('[' + entry.ready.join(',') + ']').padEnd(5)} |`;
+    });
+    txt += "\n";
+
+    txt += "WAITING".padEnd(10) + "|";
+    currentGanttHistory.forEach(entry => {
+        txt += ` ${('[' + entry.waiting.join(',') + ']').padEnd(5)} |`;
+    });
+    txt += "\n";
+
+    txt += "\n\nEstadísticas\n==========\n\n";
+    txt += "PID".padEnd(5) + " | " + "Llegada".padEnd(8) + " | " + "Finalización".padEnd(8) + " | " + "T".padEnd(5) + " | " + "W".padEnd(5) + "\n";
+    txt += "-".repeat(45) + "\n";
+
+    const stats = calculateStats(currentGanttHistory);
+    let totalT = 0;
+    let totalW = 0;
+
+    stats.forEach(s => {
+        totalT += s.t;
+        totalW += s.w;
+        txt += s.pid.toString().padEnd(5) + " | " +
+            s.arrival.toString().padEnd(8) + " | " +
+            s.finish.toString().padEnd(8) + " | " +
+            s.t.toString().padEnd(5) + " | " +
+            s.w.toString().padEnd(5) + "\n";
     });
 
-    if (maxReadySize > 0) {
-        txt += "-".repeat(11 + currentGanttHistory.length * 5) + "\n";
-        for (let i = 0; i < maxReadySize; i++) {
-            txt += (i === 0 ? "Ready Q" : "").padEnd(10) + "|";
-            currentGanttHistory.forEach(entry => {
-                let content = entry.ready[i] || "";
-                txt += ` ${content.substring(0, 2).padStart(2)} |`;
-            });
-            txt += "\n";
-        }
-    }
+    txt += "-".repeat(45) + "\n";
+    const avgT = (totalT / stats.length).toFixed(2);
+    const avgW = (totalW / stats.length).toFixed(2);
+    txt += "AVG".padEnd(5) + " | " + "".padEnd(8) + " | " + "".padEnd(8) + " | " + avgT.padEnd(5) + " | " + avgW.padEnd(5) + "\n";
 
     const blob = new Blob([txt], { type: 'text/plain' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'gantt_chart.txt';
-    document.body.appendChild(a);
+    a.download = 'gantt.txt';
     a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
 });
+
+// Init
+setInterval(fetchState, 500);
+fetchState();

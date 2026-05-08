@@ -5,6 +5,7 @@ from hardware import *
 import log
 from enum import Enum, auto
 from abc import ABC, abstractmethod
+import threading
 
 
 
@@ -238,6 +239,9 @@ class NewInterruptionHandler(AbstractInterruptionHandler):
 class StatInterruptionHandler(AbstractInterruptionHandler):
 
     def execute(self, irq):
+        # Si el simulador está pausado, este método se queda "esperando" acá, bloqueando el thread del hardware.
+        self.kernel.wait_if_paused()
+        
         tick = HARDWARE.clock.currentTick
         
         running_pid = "Idle"
@@ -254,6 +258,10 @@ class StatInterruptionHandler(AbstractInterruptionHandler):
             "ready": ready_pids,
             "waiting": waiting_pids
         })
+
+        if self.kernel.is_stepping:
+            self.kernel.pause()
+            self.kernel.is_stepping = False
 
         if running_pid == "Idle" and not ready_pids and self.kernel.ioDeviceController.device_is_idle():
             self.kernel.idle_count += 1
@@ -344,6 +352,11 @@ class Kernel():
         self._gantt_history = []
         self._idle_count = 0
         
+        # Simulation controls
+        self._pause_event = threading.Event()
+        self._pause_event.set()
+        self._is_stepping = False
+        
         HARDWARE.cpu.enable_stats = True
 
     @property
@@ -389,6 +402,31 @@ class Kernel():
     def idle_count(self, value):
         self._idle_count = value
 
+    @property
+    def clock_paused(self):
+        return not self._pause_event.is_set()
+
+    @property
+    def is_stepping(self):
+        return self._is_stepping
+
+    @is_stepping.setter
+    def is_stepping(self, value):
+        self._is_stepping = value
+
+    def pause(self):
+        self._pause_event.clear() # Clear es como poner _pause_event en False, aka, que se pause el simulador
+
+    def resume(self):
+        self._pause_event.set() # Set es como poner _pause_event en True, aka, que se reanude el simulador
+
+    def step(self):
+        self._is_stepping = True
+        self._pause_event.set()
+
+    def wait_if_paused(self):
+        self._pause_event.wait() # Esto bloquea el thread hasta que _pause_event sea True
+
     def run(self, program, priority): # Emulates a "system call" for programs execution
         log.logger.info("\n Executing program: {name}".format(name=program.name))
         log.logger.info(HARDWARE)
@@ -406,6 +444,7 @@ class Kernel():
         old_pcb = self.running_pcb
         if self._scheduler.mustExpropiate(old_pcb, pcb_to_add):
             self.dispatcher.save(old_pcb)
+            old_pcb.state = StatePCB.READY 
             self.context_switch(pcb_to_add)
             self._scheduler.add(old_pcb)
         else:
