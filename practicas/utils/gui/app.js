@@ -34,7 +34,7 @@ function updateDashboard(state) {
         deviceStatusEl.className = 'status-badge busy';
     }
 
-    renderMemory(state.hardware.memory, state.hardware.physical_pc);
+    renderMemory(state.hardware.memory, state.hardware.physical_pc, state.hardware.memory_map);
     renderPcbTable(state.kernel.pcb_table);
     renderQueue('ready-queue', state.kernel.ready_queue, pcb => `PID ${pcb.pid} (PC: ${pcb.pc})`);
     renderQueue('waiting-queue', state.kernel.waiting_queue, item => `PID ${item.pcb.pid} — ${item.instruction}`);
@@ -108,7 +108,7 @@ function updateClockUI(isPaused) {
     }
 }
 
-function renderMemory(memoryArray, currentPc) {
+function renderMemory(memoryArray, currentPc, memoryMap) {
     const grid = document.getElementById('memory-grid');
     grid.innerHTML = '';
 
@@ -120,8 +120,14 @@ function renderMemory(memoryArray, currentPc) {
             cell.classList.add('active');
         }
 
-        if (val !== '') {
+        const pid = memoryMap[index];
+        if (pid !== undefined) {
             cell.classList.add('has-data');
+            const tag = document.createElement('span');
+            tag.className = 'pid-tag';
+            tag.textContent = `P${pid}`;
+            tag.style.color = getColorForPid(pid);
+            cell.appendChild(tag);
         }
 
         const addr = document.createElement('span');

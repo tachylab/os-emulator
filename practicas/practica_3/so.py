@@ -95,14 +95,16 @@ class Loader():
 
     def __init__(self):
         self._next_dir_to_load = 0
+        self._memory_map = {} # addr -> pid
 
-    def load(self, program): # Loads the program in main memory
+    def load(self, program, pid): # Loads the program in main memory
         base_dir = self._next_dir_to_load
         prog_size = len(program.instructions)
 
         for index in range(0, prog_size):
             instruction = program.instructions[index]
             HARDWARE.memory.write(self._next_dir_to_load, instruction)
+            self._memory_map[self._next_dir_to_load] = pid
             self._next_dir_to_load += 1
 
         return base_dir
@@ -235,7 +237,8 @@ class NewInterruptionHandler(AbstractInterruptionHandler):
 
         if loader.can_load_program(program):
             pcb_table = self.kernel.pcb_table
-            pcb = PCB(pcb_table.getNewPID(), loader.load(program), priority)
+            pid = pcb_table.getNewPID()
+            pcb = PCB(pid, loader.load(program, pid), priority)
             pcb_table.add(pcb)
             self.kernel.add_to_running_if_idle(pcb)
         else:

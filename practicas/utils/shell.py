@@ -59,6 +59,7 @@ class Shell:
             self.kernel._console_output.clear()
         elif cmd == "reset":
             self.kernel.loader._next_dir_to_load = 0
+            self.kernel.loader._memory_map.clear()
             self.kernel.pcb_table._pcbs.clear()
             self.kernel.pcb_table._new_pid = 0
             self.kernel._gantt_history.clear()

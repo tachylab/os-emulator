@@ -265,6 +265,17 @@ body {
     align-items: center;
     font-family: var(--font-data);
     font-size: 0.65rem;
+    position: relative;
+}
+
+.pid-tag {
+    position: absolute;
+    top: 2px;
+    right: 3px;
+    font-size: 0.45rem;
+    font-weight: 800;
+    opacity: 0.7;
+    pointer-events: none;
 }
 
 .memory-cell .addr {

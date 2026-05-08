@@ -119,6 +119,7 @@ class GUIHandler(http.server.SimpleHTTPRequestHandler):
                 "cpu_pc": cpu_pc,
                 "physical_pc": physical_pc,
                 "memory": memory_cells,
+                "memory_map": getattr(_kernel.loader, '_memory_map', {}),
                 "device": {
                     "id": device_id,
                     "idle": device_idle
