@@ -48,7 +48,7 @@ class Shell:
         args = parts[1:]
 
         if cmd == "help":
-            log.logger.info("Available commands: help, run <name> <priority>, ps, ls, kill <pid>, clear, reset")
+            log.logger.info("Available commands: help, run <name> <priority>, ps, ls, kill <pid>, clear, reset, pause, resume, step")
         elif cmd == "ls":
             log.logger.info("Available programs: " + ", ".join(self._programs.keys()))
         elif cmd == "ps":
@@ -90,3 +90,14 @@ class Shell:
                     log.logger.info(f"Process {pid} terminated.")
             except:
                 log.logger.error(f"Process {pid} not found")
+        elif cmd == "pause":
+            self.kernel.simulation.pause()
+            log.logger.info("Simulation Paused.")
+        elif cmd == "resume":
+            self.kernel.simulation.unpause()
+            log.logger.info("Simulation Resumed.")
+        elif cmd == "step":
+            if self.kernel.simulation.clock_paused:
+                self.kernel.simulation.step()
+            else:
+                log.logger.error("System must be paused to step.")

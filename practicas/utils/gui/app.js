@@ -66,7 +66,17 @@ function updateDashboard(state) {
 
 let lastConsoleLines = 0;
 function updateConsole(lines) {
-    if (!lines || lines.length === 0) return;
+    if (!lines) return;
+
+    if (lines.length === 0) {
+        if (lastConsoleLines > 0) {
+            document.getElementById('console-output').innerHTML = '';
+            lastConsoleLines = 0;
+        }
+        return;
+    }
+
+    if (lines.length === lastConsoleLines) return;
 
     const consoleEl = document.getElementById('console-output');
     consoleEl.innerHTML = '';
@@ -75,6 +85,7 @@ function updateConsole(lines) {
         div.textContent = line;
         consoleEl.appendChild(div);
     });
+
     consoleEl.scrollTop = consoleEl.scrollHeight;
     lastConsoleLines = lines.length;
 }
