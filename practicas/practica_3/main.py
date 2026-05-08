@@ -32,10 +32,16 @@ if __name__ == '__main__':
     prg2 = Program("prg2.exe", [ASM.CPU(7)])
     prg3 = Program("prg3.exe", [ASM.CPU(4), ASM.IO(), ASM.CPU(1)])
 
+    # Register programs for console use
+
+    kernel.shell.register_program(prg1)
+    kernel.shell.register_program(prg2)
+    kernel.shell.register_program(prg3)
+
     # execute all programs "concurrently"
-    kernel.run(prg1, 3)
-    kernel.run(prg2, 2)
-    kernel.run(prg3, 1)
+    # kernel.run(prg1, 3)
+    # kernel.run(prg2, 2)
+    # kernel.run(prg3, 1)
 
 
 

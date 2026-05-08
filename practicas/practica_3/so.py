@@ -5,6 +5,10 @@ from hardware import *
 import log
 from enum import Enum, auto
 from abc import ABC, abstractmethod
+import sys
+sys.path.append('../utils')
+from shell import Shell
+from simulation import SimulationControls
 import threading
 
 
@@ -104,7 +108,7 @@ class Loader():
         return base_dir
 
     def can_load_program(self, program):
-        return True # Programs can always load, no memory restrictions
+        return (self._next_dir_to_load + len(program.instructions)) <= HARDWARE.memory.size
 
 
 class Program(): # Emulates a compiled program
@@ -234,13 +238,15 @@ class NewInterruptionHandler(AbstractInterruptionHandler):
             pcb = PCB(pcb_table.getNewPID(), loader.load(program), priority)
             pcb_table.add(pcb)
             self.kernel.add_to_running_if_idle(pcb)
+        else:
+            log.logger.error(f"Cannot load program {program.name}: Memory Full!")
 
 
 class StatInterruptionHandler(AbstractInterruptionHandler):
 
     def execute(self, irq):
         # Si el simulador está pausado, este método se queda "esperando" acá, bloqueando el thread del hardware.
-        self.kernel.wait_if_paused()
+        self.kernel.simulation.wait_if_paused()
         
         tick = HARDWARE.clock.currentTick
         
@@ -251,25 +257,29 @@ class StatInterruptionHandler(AbstractInterruptionHandler):
         ready_pids = [str(pcb.pid) for pcb in self.kernel.scheduler._ready_queue]
         
         waiting_pids = [str(pair['pcb'].pid) for pair in self.kernel.ioDeviceController._waiting_queue]
+        if self.kernel.ioDeviceController._currentPCB:
+            waiting_pids.append(str(self.kernel.ioDeviceController._currentPCB.pid))
         
-        self.kernel.add_gantt_entry({
-            "tick": tick,
-            "running": running_pid,
-            "ready": ready_pids,
-            "waiting": waiting_pids
-        })
+        has_activity = (running_pid != "Idle") or ready_pids or waiting_pids
+        if has_activity:
+            self.kernel.add_gantt_entry({
+                "tick": tick,
+                "running": running_pid,
+                "ready": ready_pids,
+                "waiting": waiting_pids
+            })
 
-        if self.kernel.is_stepping:
-            self.kernel.pause()
-            self.kernel.is_stepping = False
+        if self.kernel.simulation.is_stepping:
+            self.kernel.simulation.pause()
+            self.kernel.simulation.is_stepping = False
 
         if running_pid == "Idle" and not ready_pids and self.kernel.ioDeviceController.device_is_idle():
             self.kernel.idle_count += 1
         else:
             self.kernel.idle_count = 0
 
-        if self.kernel.idle_count >= 4:
-            HARDWARE.switchOff()
+        # if self.kernel.idle_count >= 4:
+        #     HARDWARE.switchOff()
 
 
 class AbastractScheduler(ABC):
@@ -351,13 +361,19 @@ class Kernel():
         self.running_pcb = None
         self._gantt_history = []
         self._idle_count = 0
-        
-        # Simulation controls
-        self._pause_event = threading.Event()
-        self._pause_event.set()
-        self._is_stepping = False
-        
+        self._console_output = []
         HARDWARE.cpu.enable_stats = True
+
+        self.simulation = SimulationControls(self)
+        self.shell = Shell(self)
+
+    @property
+    def clock_paused(self):
+        return self.simulation.clock_paused
+
+    @property
+    def console_output(self):
+        return self._console_output
 
     @property
     def ioDeviceController(self):
@@ -402,30 +418,6 @@ class Kernel():
     def idle_count(self, value):
         self._idle_count = value
 
-    @property
-    def clock_paused(self):
-        return not self._pause_event.is_set()
-
-    @property
-    def is_stepping(self):
-        return self._is_stepping
-
-    @is_stepping.setter
-    def is_stepping(self, value):
-        self._is_stepping = value
-
-    def pause(self):
-        self._pause_event.clear() # Clear es como poner _pause_event en False, aka, que se pause el simulador
-
-    def resume(self):
-        self._pause_event.set() # Set es como poner _pause_event en True, aka, que se reanude el simulador
-
-    def step(self):
-        self._is_stepping = True
-        self._pause_event.set()
-
-    def wait_if_paused(self):
-        self._pause_event.wait() # Esto bloquea el thread hasta que _pause_event sea True
 
     def run(self, program, priority): # Emulates a "system call" for programs execution
         log.logger.info("\n Executing program: {name}".format(name=program.name))
@@ -467,8 +459,9 @@ class Kernel():
             self.running_pcb = None
 
     def check_end(self): # En una máquina verdadera la ejecución continúa a pesar de terminarse los programas.
-        if self._scheduler.is_empty_ready_queue() and self.running_pcb is None and self.ioDeviceController.device_is_idle():
-            HARDWARE.switchOff()
+        pass
+        # if self._scheduler.is_empty_ready_queue() and self.running_pcb is None and self.ioDeviceController.device_is_idle():
+        #     HARDWARE.switchOff()
 
     def __repr__(self):
         return "Kernel "

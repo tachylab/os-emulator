@@ -18,6 +18,7 @@
         <div class="header-content">
             <div class="brand">
                 <h1>Sistemas Operativos - Simulador</h1>
+                <span id="idle-tag" class="status-badge idle" style="display: none; margin-left: 10px;">IDLE</span>
             </div>
 
             <div class="header-actions">
@@ -112,7 +113,7 @@
                 </section>
             </div>
 
-            <div class="dashboard-col">
+            <div class="dashboard-col" id="analysis-col">
                 <h2 class="zone-title">Analysis</h2>
                 <section class="card stats-card">
                     <h3>STATS</h3>
@@ -130,6 +131,14 @@
                             <tbody id="stats-table-body"></tbody>
                             <tfoot id="stats-table-footer"></tfoot>
                         </table>
+                    </div>
+                </section>
+
+                <section class="card console-card">
+                    <div id="console-output" class="console-output"></div>
+                    <div class="console-input-wrapper">
+                        <span class="prompt">grupo01@os:~$</span>
+                        <input type="text" id="console-input" placeholder="Type command..." autocomplete="off">
                     </div>
                 </section>
             </div>

@@ -47,6 +47,36 @@ function updateDashboard(state) {
 
     isClockPaused = state.kernel.clock_paused;
     updateClockUI(isClockPaused);
+
+    if (state.kernel.console_output) {
+        updateConsole(state.kernel.console_output);
+    }
+
+    const cpuIsIdle = !state.hardware.cpu || state.hardware.cpu.pid === -1;
+    const readyIsEmpty = !state.kernel.ready_queue || state.kernel.ready_queue.length === 0;
+    const waitingIsEmpty = !state.kernel.waiting_queue || state.kernel.waiting_queue.length === 0;
+
+    const isActuallyIdle = cpuIsIdle && readyIsEmpty && waitingIsEmpty;
+
+    const idleTag = document.getElementById('idle-tag');
+    if (idleTag) {
+        idleTag.style.display = isActuallyIdle ? 'inline-block' : 'none';
+    }
+}
+
+let lastConsoleLines = 0;
+function updateConsole(lines) {
+    if (!lines || lines.length === 0) return;
+
+    const consoleEl = document.getElementById('console-output');
+    consoleEl.innerHTML = '';
+    lines.forEach(line => {
+        const div = document.createElement('div');
+        div.textContent = line;
+        consoleEl.appendChild(div);
+    });
+    consoleEl.scrollTop = consoleEl.scrollHeight;
+    lastConsoleLines = lines.length;
 }
 
 function updateClockUI(isPaused) {
@@ -387,6 +417,51 @@ document.getElementById('export-gantt-btn').addEventListener('click', () => {
     a.href = url;
     a.download = 'gantt.txt';
     a.click();
+});
+
+let commandHistory = [];
+let historyIndex = -1;
+
+document.getElementById('console-input').addEventListener('keydown', async (e) => {
+    const input = e.target;
+
+    if (e.key === 'Enter') {
+        const command = input.value.trim();
+        if (command) {
+            if (commandHistory.length === 0 || commandHistory[commandHistory.length - 1] !== command) {
+                commandHistory.push(command);
+                if (commandHistory.length > 3) commandHistory.shift();
+            }
+            historyIndex = commandHistory.length;
+
+            try {
+                await fetch('/api/console/command', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ command })
+                });
+                input.value = '';
+            } catch (err) {
+                console.error('Error sending command:', err);
+            }
+        }
+    } else if (e.key === 'ArrowUp') {
+        if (historyIndex > 0) {
+            historyIndex--;
+            input.value = commandHistory[historyIndex];
+            setTimeout(() => input.setSelectionRange(input.value.length, input.value.length), 0);
+        }
+        e.preventDefault();
+    } else if (e.key === 'ArrowDown') {
+        if (historyIndex < commandHistory.length - 1) {
+            historyIndex++;
+            input.value = commandHistory[historyIndex];
+        } else {
+            historyIndex = commandHistory.length;
+            input.value = '';
+        }
+        e.preventDefault();
+    }
 });
 
 // Init

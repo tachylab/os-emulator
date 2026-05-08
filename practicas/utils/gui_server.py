@@ -30,18 +30,27 @@ class GUIHandler(http.server.SimpleHTTPRequestHandler):
 
     def do_POST(self):
         if self.path == '/api/clock/pause':
-            if _kernel and hasattr(_kernel, 'pause'):
-                _kernel.pause()
+            if _kernel:
+                _kernel.simulation.pause()
             self.send_response(204)
             self.end_headers()
         elif self.path == '/api/clock/resume':
-            if _kernel and hasattr(_kernel, 'resume'):
-                _kernel.resume()
+            if _kernel:
+                _kernel.simulation.unpause()
             self.send_response(204)
             self.end_headers()
         elif self.path == '/api/clock/step':
-            if _kernel and hasattr(_kernel, 'step'):
-                _kernel.step()
+            if _kernel:
+                _kernel.simulation.step()
+            self.send_response(204)
+            self.end_headers()
+        elif self.path == '/api/console/command':
+            content_length = int(self.headers['Content-Length'])
+            post_data = self.rfile.read(content_length)
+            data = json.loads(post_data)
+            command = data.get('command', '')
+            if _kernel:
+                _kernel.shell.execute(command)
             self.send_response(204)
             self.end_headers()
         else:
@@ -74,7 +83,7 @@ class GUIHandler(http.server.SimpleHTTPRequestHandler):
         clock_paused = False
         
         if _kernel:
-            clock_paused = getattr(_kernel, 'clock_paused', False)
+            clock_paused = getattr(_kernel.simulation, 'clock_paused', False)
             if hasattr(_kernel, 'scheduler'):
                 scheduler_type = type(_kernel.scheduler).__name__
                 
@@ -85,6 +94,12 @@ class GUIHandler(http.server.SimpleHTTPRequestHandler):
                 ready_queue = [self.serialize_pcb(pcb) for pcb in _kernel.scheduler._ready_queue]
             
             if hasattr(_kernel, 'ioDeviceController'):
+                # Incluimos el PCB que está usando el dispositivo actualmente
+                if _kernel.ioDeviceController._currentPCB:
+                    waiting_queue.append({
+                        "pcb": self.serialize_pcb(_kernel.ioDeviceController._currentPCB),
+                        "instruction": "IO (In Device)"
+                    })
                 # Incluimos los que están esperando en la cola
                 if hasattr(_kernel.ioDeviceController, '_waiting_queue'):
                     for pair in _kernel.ioDeviceController._waiting_queue:
@@ -96,23 +111,8 @@ class GUIHandler(http.server.SimpleHTTPRequestHandler):
             if hasattr(_kernel, 'pcb_table') and hasattr(_kernel.pcb_table, '_pcbs'):
                 pcb_table = [self.serialize_pcb(pcb) for pid, pcb in _kernel.pcb_table._pcbs.items()]
             
-            # Compatibilidad con practica_1
-            if hasattr(_kernel, '_programs') and not hasattr(_kernel, 'pcb_table'):
-                programs = _kernel._programs
-                for idx, prog in enumerate(programs):
-                    fake_pcb = {
-                        "pid": getattr(prog, 'name', f'Prog-{idx}'),
-                        "base_dir": 0,
-                        "pc": cpu_pc if idx == 0 else 0,
-                        "state": "RUNNING" if idx == 0 else "READY"
-                    }
-                    if idx == 0:
-                        running_pcb = fake_pcb
-                    else:
-                        ready_queue.append(fake_pcb)
-                    pcb_table.append(fake_pcb)
-            
             gantt_history = getattr(_kernel, 'gantt_history', [])
+            console_output = getattr(_kernel, 'console_output', [])
             
         return {
             "hardware": {
@@ -123,6 +123,9 @@ class GUIHandler(http.server.SimpleHTTPRequestHandler):
                     "id": device_id,
                     "idle": device_idle
                 },
+                "cpu": {
+                    "pid": (_kernel.running_pcb.pid if (_kernel and _kernel.running_pcb) else -1)
+                },
                 "tick": tick
             },
             "kernel": {
@@ -131,7 +134,8 @@ class GUIHandler(http.server.SimpleHTTPRequestHandler):
                 "waiting_queue": waiting_queue,
                 "pcb_table": pcb_table,
                 "scheduler_type": scheduler_type,
-                "clock_paused": clock_paused
+                "clock_paused": clock_paused,
+                "console_output": console_output
             },
             "gantt_history": gantt_history
         }
