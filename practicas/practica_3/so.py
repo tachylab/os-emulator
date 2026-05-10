@@ -1,6 +1,8 @@
 #!/usr/bin/env python
 from typing import override
 
+from uaclient.contract_data_types import Override
+
 from hardware import *
 import log
 from enum import Enum, auto
@@ -31,11 +33,15 @@ class Dispatcher():
 class PCB():
 
     def __init__(self, pid, base_dir, priority):
+        if priority > 4:
+            raise ValueError("La prioridad debe estar entre 0 y 4.")
+
         self._pid = pid
         self._base_dir = base_dir
         self._pc = 0
         self._state = StatePCB.NEW
         self._priority = priority
+        self._ticks_on_rq = 0
 
     @property
     def pid(self):
@@ -64,6 +70,14 @@ class PCB():
     @property
     def priority(self):
         return self._priority
+
+    @property
+    def ticks_on_rq(self):
+        return self._ticks_on_rq
+
+    #un pcb debería tener comportamiento???
+    def reiniciar_tick_count(self):
+        self._ticks_on_rq = 0
 
 
 class PCBTable():
@@ -316,6 +330,57 @@ class NonPreemptivePriorityScheduler(AbastractScheduler):
 
 
 class PreemptivePriorityScheduler(NonPreemptivePriorityScheduler):
+
+    @override
+    def mustExpropiate(self, PCBInCpu, PCBToAdd):
+        return PCBToAdd.priority < PCBInCpu.priority
+
+class NonPreemptivePriorityScheduler2():
+
+    def __init__(self):
+        self._ready_queue_p0 = []
+        self._ready_queue_p1 = []
+        self._ready_queue_p2 = []
+        self._ready_queue_p3 = []
+        self._ready_queue_p4 = []
+
+    def add(self, pcb):
+        match pcb.priority:
+            case 0:
+                self._ready_queue_p0.append(pcb)
+            case 1:
+                self._ready_queue_p1.append(pcb)
+            case 2:
+                self._ready_queue_p2.append(pcb)
+            case 3:
+                self._ready_queue_p3.append(pcb)
+            case 4:
+                self._ready_queue_p4.append(pcb)
+
+    def getNext(self):
+        toReturn = None
+        if len(self._ready_queue_p0) == 0:
+            toReturn = self._ready_queue_p0.pop(0)
+        elif len(self._ready_queue_p1) == 0:
+            toReturn = self._ready_queue_p1.pop(0)
+        elif len(self._ready_queue_p2) == 0:
+            toReturn = self._ready_queue_p2.pop(0)
+        elif len(self._ready_queue_p3) == 0:
+            toReturn = self._ready_queue_p3.pop(0)
+        else:
+            toReturn = self._ready_queue_p4.pop(0)
+
+        return toReturn
+
+    def mustExpropiate(self, PCBInCpu, PCBToAdd):
+        return False
+
+    def is_empty_ready_queue(self):
+        return (len(self._ready_queue_p0) == 0 and len(self._ready_queue_p1) == 0 and len(self._ready_queue_p2) == 0 and
+                len(self._ready_queue_p3) == 0 and len(self._ready_queue_p4) == 0)
+
+
+class PreemptivePriorityScheduler2(NonPreemptivePriorityScheduler2):
 
     @override
     def mustExpropiate(self, PCBInCpu, PCBToAdd):
