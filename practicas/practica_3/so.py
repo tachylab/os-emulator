@@ -374,6 +374,7 @@ class FCFSScheduler(AbastractScheduler):
 class RoundRobin(FCFSScheduler):
 
     def __init__(self):
+        super().__init__()
         HARDWARE.timer.quantum = 3 #cada cuántos ticks se va a switchear el proceso en running
 
     @override
@@ -525,7 +526,7 @@ class Kernel():
         self._loader = Loader()
         self._pcb_table = PCBTable()
         self._dispatcher = Dispatcher()
-        self._scheduler = PreemptivePriorityScheduler()
+        self._scheduler = RoundRobin()
         self.running_pcb = None
         self._gantt_history = []
         self._idle_count = 0
