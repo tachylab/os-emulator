@@ -1,6 +1,8 @@
 #!/usr/bin/env python
 from typing import override
 
+from uaclient.contract_data_types import Override
+
 from hardware import *
 import log
 from enum import Enum, auto
@@ -29,17 +31,23 @@ class Dispatcher():
 
     def save(self, pcb):
         pcb.pc = HARDWARE.cpu.pc
+        pcb.temporary_priority = pcb.priority #Al sacarle tiempo de cpu, su prioridad vuelve a ser la que era originalmente
         HARDWARE.cpu.pc = -1
 
 
 class PCB():
 
     def __init__(self, pid, base_dir, priority):
+        if priority < 0 or priority > 4:
+            raise ValueError("La prioridad debe estar entre 0 y 4.")
+
         self._pid = pid
         self._base_dir = base_dir
         self._pc = 0
         self._state = StatePCB.NEW
         self._priority = priority
+        self._temporary_priority = priority
+        self._tick_entrada_rq = None
 
     @property
     def pid(self):
@@ -68,6 +76,22 @@ class PCB():
     @property
     def priority(self):
         return self._priority
+
+    @property
+    def tick_entrada_rq(self):
+        return self._tick_entrada_rq
+
+    @tick_entrada_rq.setter
+    def tick_entrada_rq(self, value):
+        self._tick_entrada_rq = value
+
+    @property
+    def temporary_priority(self):
+        return self._temporary_priority
+
+    @temporary_priority.setter
+    def temporary_priority(self, value):
+        self._temporary_priority = value
 
 
 class PCBTable():
@@ -183,6 +207,10 @@ class IoDeviceController():
     def __repr__(self):
         return "IoDeviceController for {deviceID} running: {currentPCB} waiting: {waiting_queue}".format(deviceID=self._device.deviceId, currentPCB=self._currentPCB, waiting_queue=self._waiting_queue)
 
+    @property
+    def waiting_queue(self):
+        return self._waiting_queue
+
 
 ## emulates the  Interruptions Handlers
 class AbstractInterruptionHandler():
@@ -243,6 +271,10 @@ class NewInterruptionHandler(AbstractInterruptionHandler):
         else:
             log.logger.error(f"Cannot load program {program.name}: Memory Full!")
 
+class TimeoutInterruptionHandler(AbstractInterruptionHandler):
+
+    def execute(self, irq):
+        self.kernel.timeout()
 
 class StatInterruptionHandler(AbstractInterruptionHandler):
 
@@ -256,7 +288,7 @@ class StatInterruptionHandler(AbstractInterruptionHandler):
         if self.kernel.running_pcb:
             running_pid = str(self.kernel.running_pcb.pid)
             
-        ready_pids = [str(pcb.pid) for pcb in self.kernel.scheduler._ready_queue]
+        ready_pids = [str(pcb.pid) for pcb in self.kernel.scheduler.ready_queue_for_frontend()]
         
         waiting_pids = [str(pair['pcb'].pid) for pair in self.kernel.ioDeviceController._waiting_queue]
         if self.kernel.ioDeviceController._currentPCB:
@@ -283,56 +315,189 @@ class StatInterruptionHandler(AbstractInterruptionHandler):
         # if self.kernel.idle_count >= 4:
         #     HARDWARE.switchOff()
 
-
+#Esto realmente funciona más como una interfaz
 class AbastractScheduler(ABC):
+
+    def __init__(self):
+        pass
+
+    @abstractmethod
+    def add(self, pcb):
+        pass
+
+    @abstractmethod
+    def getNext(self):
+        pass
+
+    def mustExpropiate(self, PCBInCpu, PCBToAdd):
+        return False
+
+    @abstractmethod
+    def is_empty_ready_queue(self):
+        pass
+
+    @abstractmethod
+    def timeout(self):
+        pass
+
+    @abstractmethod
+    def ready_queue_for_frontend(self):
+        pass
+
+class FCFSScheduler(AbastractScheduler):
 
     def __init__(self):
         self._ready_queue = []
 
-    @abstractmethod
-    def add(self, pcb):
-        pass
-
-    def getNext(self):
-        return self._ready_queue.pop(0)
-
-    @abstractmethod
-    def mustExpropiate(self, PCBInCpu, PCBToAdd):
-        pass
-
-    def is_empty_ready_queue(self):
-        return len(self._ready_queue) == 0
-
-class FCFSScheduler(AbastractScheduler):
-
+    @override
     def add(self, pcb):
         self._ready_queue.append(pcb)
 
+    @override
+    def getNext(self):
+        return self._ready_queue.pop(0)
+
+    @override
+    def is_empty_ready_queue(self):
+        return len(self._ready_queue) == 0
+
+    @override
+    def timeout(self):
+        pass
+
+    @override
+    def ready_queue_for_frontend(self):
+        return self._ready_queue
+
+#Round-robin podría heredar de FCFSScheduler
+#Para round-robin también tenemos que definirle la _ready_queue
+#Y tmb hay que redefinirle el method timeout
+
+class RoundRobin(FCFSScheduler):
+
+    def __init__(self):
+        HARDWARE.timer.quantum = 3 #cada cuántos ticks se va a switchear el proceso en running
+
+    @override
     def mustExpropiate(self, PCBInCpu, PCBToAdd):
-        return False
+        return True
+
+    @override
+    def timeout(self):
+        next_pcb = self.getNext()
+
+        #scheduler.changeTimeout(True)
+
+        self.kernel.add_to_running_if_idle(next_pcb)
+
+        #scheduler.changeTimeout(False)
 
 
 class NonPreemptivePriorityScheduler(AbastractScheduler):
 
+    def __init__(self):
+        HARDWARE.timer.quantum = 1 #cada cuántos ticks se va a realizar el chequeo de aging
+
+        self._ready_queues = dict()
+        self._ready_queues[0] = []
+        self._ready_queues[1] = []
+        self._ready_queues[2] = []
+        self._ready_queues[3] = []
+        self._ready_queues[4] = []
+
+        self._limite = 3 #cuántos ticks tienen que haber pasado desde la entrada a la RQ para que el pcb sea apto para recibir aging
+
+    @property
+    def ready_queues(self):
+        return self._ready_queues
+
+    @override
     def add(self, pcb):
-        if len(self._ready_queue) == 0:
-            self._ready_queue.append(pcb)
-        else:
-            i = 0
-            while i <= (len(self._ready_queue) - 1) and pcb.priority > self._ready_queue[i].priority: # Se compara si la prioridad del PCB añadir tiene peor prioridad que el PCB i de la RQ.
-                i += 1
-            self._ready_queue.insert(i, pcb)
+        pcb.tick_entrada_rq = HARDWARE.clock.currentTick
 
-    def mustExpropiate(self, PCBInCpu, PCBToAdd):
-        return False
+        rq_a_usar = self._ready_queues[pcb.priority]
 
+        rq_a_usar.append(pcb)
+
+    #Poppea y nos retorna al siguiente de la RQ si hay uno. Esto PUEDE ser None
+    @override
+    def getNext(self):
+        toReturn = None
+
+        num_rq = 0
+
+        while(num_rq < len(self._ready_queues)):
+            if len(self._ready_queues[num_rq]) > 0:
+                toReturn = self._ready_queues[num_rq].pop(0)
+                break
+
+            num_rq += 1
+
+        return toReturn
+
+    #Nos retorna al siguiente de la RQ si hay uno. Esto PUEDE ser None
+    def getNextInfo(self):
+        toReturn = None
+
+        num_rq = 0
+
+        while (num_rq < len(self.ready_queues)):
+            if len(self.ready_queues[num_rq]) > 0:
+                toReturn = self.ready_queues[num_rq][0]
+                break
+
+            num_rq += 1
+
+        return toReturn
+
+    @override
+    def is_empty_ready_queue(self):
+        return (len(self._ready_queues[0]) == 0 and len(self._ready_queues[1]) == 0 and len(self._ready_queues[2]) == 0 and
+                len(self._ready_queues[3]) == 0 and len(self._ready_queues[4]) == 0)
+
+    def timeout(self):
+        num_rq = 1 #la SEGUNDA rq del SO (porque no arrancamos con la primera, ya que ya es la de mayor prioridad y esos procesos no pueden envejecer más)
+
+        while(num_rq < len(self._ready_queues)):
+            pos_rq = 0
+
+            #estos son los pcbs que queremos envejecer en 1
+            a_eliminar = []
+
+            while (pos_rq < len(self._ready_queues[num_rq])):
+                pcb_actual = self._ready_queues[num_rq][pos_rq]
+
+                diferencia = HARDWARE.clock.currentTick - pcb_actual.tick_entrada_rq
+
+                if (diferencia >= self._limite):
+                    a_eliminar.append(pcb_actual)
+
+                pos_rq += 1
+
+            #borramos a los elementos a envejecer de su vieja RQ y los agregamos a su nueva RQ
+            while (len(a_eliminar) != 0):
+                print(len(a_eliminar))
+                pcb = a_eliminar.pop(0)
+                self._ready_queues[num_rq].remove(pcb)
+                self._ready_queues[num_rq - 1].append(pcb)
+                pcb.temporary_priority = pcb.temporary_priority - 1
+                pcb.tick_entrada_rq = HARDWARE.clock.currentTick
+
+            num_rq += 1
+
+    @override
+    def ready_queue_for_frontend(self):
+        lista_de_rqs = list(self._ready_queues.values())
+        aplanada = []
+        for sublista in lista_de_rqs:
+            aplanada.extend(sublista)
+        return aplanada
 
 class PreemptivePriorityScheduler(NonPreemptivePriorityScheduler):
 
     @override
     def mustExpropiate(self, PCBInCpu, PCBToAdd):
-        return PCBToAdd.priority < PCBInCpu.priority
-
+        return (self.getNextInfo() != None) and (PCBToAdd.priority < PCBInCpu.temporary_priority and PCBToAdd.priority < self.getNextInfo().temporary_priority)
 
 # Emulates the core of an Operative System
 class Kernel():
@@ -350,6 +515,9 @@ class Kernel():
 
         newHandler = NewInterruptionHandler(self)
         HARDWARE.interruptVector.register(NEW_INTERRUPTION_TYPE, newHandler)
+
+        timeoutHandler = TimeoutInterruptionHandler(self)
+        HARDWARE.interruptVector.register(TIMEOUT_INTERRUPTION_TYPE, timeoutHandler)
 
         statHandler = StatInterruptionHandler(self)
         HARDWARE.interruptVector.register(STAT_INTERRUPTION_TYPE, statHandler)
@@ -446,6 +614,9 @@ class Kernel():
         parameters = {'program': program, 'priority': priority}
         newIRQ = IRQ(NEW_INTERRUPTION_TYPE, parameters)
         HARDWARE.interruptVector.handle(newIRQ)
+
+    def timeout(self):
+        self._scheduler.timeout()
 
     def add_to_running_if_idle(self, pcb):
         if HARDWARE.cpu.pc == -1:  # If CPU is idle
