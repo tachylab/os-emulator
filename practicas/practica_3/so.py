@@ -33,7 +33,7 @@ class Dispatcher():
 class PCB():
 
     def __init__(self, pid, base_dir, priority):
-        if priority > 4:
+        if priority < 0 or priority > 4:
             raise ValueError("La prioridad debe estar entre 0 y 4.")
 
         self._pid = pid
@@ -41,7 +41,7 @@ class PCB():
         self._pc = 0
         self._state = StatePCB.NEW
         self._priority = priority
-        self._ticks_on_rq = 0
+        self._tick_entrada_rq = None
 
     @property
     def pid(self):
@@ -72,12 +72,12 @@ class PCB():
         return self._priority
 
     @property
-    def ticks_on_rq(self):
-        return self._ticks_on_rq
+    def tick_entrada_rq(self):
+        return self._tick_entrada_rq
 
-    #un pcb debería tener comportamiento???
-    def reiniciar_tick_count(self):
-        self._ticks_on_rq = 0
+    @tick_entrada_rq.setter
+    def tick_entrada_rq(self, value):
+        self._tick_entrada_rq = value
 
 
 class PCBTable():
@@ -249,6 +249,12 @@ class NewInterruptionHandler(AbstractInterruptionHandler):
             pcb_table.add(pcb)
             self.kernel.add_to_running_if_idle(pcb)
 
+class TimeoutInterruptionHandler(AbstractInterruptionHandler):
+
+    def execute(self, irq):
+        self.kernel.timeout()
+
+
 
 class StatInterruptionHandler(AbstractInterruptionHandler):
 
@@ -338,37 +344,33 @@ class PreemptivePriorityScheduler(NonPreemptivePriorityScheduler):
 class NonPreemptivePriorityScheduler2():
 
     def __init__(self):
-        self._ready_queue_p0 = []
-        self._ready_queue_p1 = []
-        self._ready_queue_p2 = []
-        self._ready_queue_p3 = []
-        self._ready_queue_p4 = []
+        HARDWARE.Timer.quantum = 1
+
+        self._ready_queues = dict()
+        self._ready_queues[0] = []
+        self._ready_queues[1] = []
+        self._ready_queues[2] = []
+        self._ready_queues[3] = []
+        self._ready_queues[4] = []
+
+        self._limite = 3
 
     def add(self, pcb):
-        match pcb.priority:
-            case 0:
-                self._ready_queue_p0.append(pcb)
-            case 1:
-                self._ready_queue_p1.append(pcb)
-            case 2:
-                self._ready_queue_p2.append(pcb)
-            case 3:
-                self._ready_queue_p3.append(pcb)
-            case 4:
-                self._ready_queue_p4.append(pcb)
+        rq_a_usar = self._ready_queues[pcb.priority]
+
+        rq_a_usar.append(pcb)
 
     def getNext(self):
         toReturn = None
-        if len(self._ready_queue_p0) == 0:
-            toReturn = self._ready_queue_p0.pop(0)
-        elif len(self._ready_queue_p1) == 0:
-            toReturn = self._ready_queue_p1.pop(0)
-        elif len(self._ready_queue_p2) == 0:
-            toReturn = self._ready_queue_p2.pop(0)
-        elif len(self._ready_queue_p3) == 0:
-            toReturn = self._ready_queue_p3.pop(0)
-        else:
-            toReturn = self._ready_queue_p4.pop(0)
+
+        num_rq = 0
+
+        while(num_rq < len(self._ready_queues)):
+            if len(self._ready_queues[num_rq]) > 0:
+                toReturn = self._ready_queues[num_rq].pop(0)
+                break
+
+            num_rq += 1
 
         return toReturn
 
@@ -376,9 +378,38 @@ class NonPreemptivePriorityScheduler2():
         return False
 
     def is_empty_ready_queue(self):
-        return (len(self._ready_queue_p0) == 0 and len(self._ready_queue_p1) == 0 and len(self._ready_queue_p2) == 0 and
-                len(self._ready_queue_p3) == 0 and len(self._ready_queue_p4) == 0)
+        return (len(self._ready_queues[0]) == 0 and len(self._ready_queues[1]) == 0 and len(self._ready_queues[2]) == 0 and
+                len(self._ready_queues[3]) == 0 and len(self._ready_queues[4]) == 0)
 
+    def timeout(self):
+        num_rq = 1 #la SEGUNDA rq del SO (porque no arrancamos con la primera, ya que ya es la de mayor prioridad)
+
+        while(num_rq < len(self._ready_queues)):
+            pos_rq = 0
+
+            #estos son los pcbs que queremos envejecer en 1
+            a_eliminar = []
+
+            while (pos_rq < len(self._ready_queues[num_rq])):
+                pcb_actual = self._ready_queues[num_rq][pos_rq]
+
+                diferencia = HARDWARE.clock.currentTick - pcb_actual.tick_entrada_rq
+
+                if (diferencia >= self._limite):
+                    a_eliminar.append(pcb_actual)
+
+                pos_rq += 1
+
+            #borramos a los elementos a envejecer de su vieja RQ y los agregamos a su nueva RQ
+            pos_a_eliminar = 0
+            while (pos_a_eliminar <= len(a_eliminar)):
+                pcb = self._ready_queues[num_rq].pop(0)
+                self._ready_queues[num_rq - 1].append(pcb)
+                pcb.tick_entrada_rq = HARDWARE.clock.currentTick
+
+                pos_a_eliminar += 1
+
+            num_rq += 1
 
 class PreemptivePriorityScheduler2(NonPreemptivePriorityScheduler2):
 
@@ -403,6 +434,9 @@ class Kernel():
 
         newHandler = NewInterruptionHandler(self)
         HARDWARE.interruptVector.register(NEW_INTERRUPTION_TYPE, newHandler)
+
+        #timeoutHandler = TimeoutHandler(self)
+        #HARDWARE.interruptVector.register(TIMEOUT_INTERRUPTION_TYPE, timeoutHandler)
 
         statHandler = StatInterruptionHandler(self)
         HARDWARE.interruptVector.register(STAT_INTERRUPTION_TYPE, statHandler)
@@ -498,6 +532,9 @@ class Kernel():
         parameters = {'program': program, 'priority': priority}
         newIRQ = IRQ(NEW_INTERRUPTION_TYPE, parameters)
         HARDWARE.interruptVector.handle(newIRQ)
+
+    def timeout(self):
+        self._scheduler.timeout()
 
     def add_to_running_if_idle(self, pcb):
         if HARDWARE.cpu.pc == -1:  # If CPU is idle
