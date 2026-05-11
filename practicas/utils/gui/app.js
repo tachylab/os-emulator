@@ -71,21 +71,38 @@ function updateDashboard(state) {
     }
 }
 
-let lastConsoleLines = 0;
+let currentConsoleLines = [];
 function updateConsole(lines) {
     if (!lines) return;
 
     if (lines.length === 0) {
-        if (lastConsoleLines > 0) {
+        if (currentConsoleLines.length > 0) {
             document.getElementById('console-output').innerHTML = '';
-            lastConsoleLines = 0;
+            currentConsoleLines = [];
         }
         return;
     }
 
-    if (lines.length === lastConsoleLines) return;
+    let changed = false;
+    if (lines.length !== currentConsoleLines.length) {
+        changed = true;
+    } else {
+        for (let i = 0; i < lines.length; i++) {
+            if (lines[i] !== currentConsoleLines[i]) {
+                changed = true;
+                break;
+            }
+        }
+    }
+
+    if (!changed) return;
+    currentConsoleLines = [...lines];
 
     const consoleEl = document.getElementById('console-output');
+
+    const isScrolledToBottom = consoleEl.scrollHeight - consoleEl.scrollTop <= consoleEl.clientHeight + 20;
+    const currentScrollTop = consoleEl.scrollTop;
+
     consoleEl.innerHTML = '';
     lines.forEach(line => {
         const div = document.createElement('div');
@@ -93,8 +110,11 @@ function updateConsole(lines) {
         consoleEl.appendChild(div);
     });
 
-    consoleEl.scrollTop = consoleEl.scrollHeight;
-    lastConsoleLines = lines.length;
+    if (isScrolledToBottom) {
+        consoleEl.scrollTop = consoleEl.scrollHeight;
+    } else {
+        consoleEl.scrollTop = currentScrollTop;
+    }
 }
 
 function updateClockUI(isPaused) {
@@ -286,8 +306,11 @@ function renderGanttChart(history) {
         return;
     }
 
+    const MAX_TICKS = 100;
+    const renderHistory = history.length > MAX_TICKS ? history.slice(history.length - MAX_TICKS) : history;
+
     const pidsSet = new Set();
-    history.forEach(entry => {
+    renderHistory.forEach(entry => {
         if (entry.running !== 'Idle') pidsSet.add(entry.running);
         entry.ready.forEach(pid => pidsSet.add(pid));
         entry.waiting.forEach(pid => pidsSet.add(pid));
@@ -295,14 +318,14 @@ function renderGanttChart(history) {
 
     const sortedPids = Array.from(pidsSet).sort((a, b) => parseInt(a) - parseInt(b));
     let tableHtml = '<table class="gantt-table"><thead><tr><th>Process</th>';
-    history.forEach(entry => {
+    renderHistory.forEach(entry => {
         tableHtml += `<th>${entry.tick}</th>`;
     });
     tableHtml += '</tr></thead><tbody>';
 
     sortedPids.forEach(pid => {
         tableHtml += `<tr><td>${pid}</td>`;
-        history.forEach(entry => {
+        renderHistory.forEach(entry => {
             let cellContent = '';
             let cellClass = '';
             let style = '';
@@ -324,16 +347,16 @@ function renderGanttChart(history) {
         tableHtml += '</tr>';
     });
 
-    tableHtml += '<tr class="gantt-separator"><td colspan="' + (history.length + 1) + '"></td></tr>';
+    tableHtml += '<tr class="gantt-separator"><td colspan="' + (renderHistory.length + 1) + '"></td></tr>';
 
     tableHtml += '<tr><td><strong>READY</strong></td>';
-    history.forEach(entry => {
+    renderHistory.forEach(entry => {
         tableHtml += `<td class="gantt-queue-cell">[${entry.ready.join(',')}]</td>`;
     });
     tableHtml += '</tr>';
 
     tableHtml += '<tr><td><strong>WAITING</strong></td>';
-    history.forEach(entry => {
+    renderHistory.forEach(entry => {
         tableHtml += `<td class="gantt-queue-cell">[${entry.waiting.join(',')}]</td>`;
     });
     tableHtml += '</tr>';
