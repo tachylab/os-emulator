@@ -388,6 +388,7 @@ class FCFSScheduler(AbastractScheduler):
 class RoundRobin(FCFSScheduler):
 
     def __init__(self):
+        super().__init__()
         HARDWARE.timer.quantum = 3 #cada cuántos ticks se va a switchear el proceso en running
 
     @override
@@ -551,10 +552,7 @@ class Kernel():
         self.shell = Shell(self)
 
     def change_scheduler(self, scheduler_type):
-        old_ready_queue = []
-        if self._scheduler:
-            old_ready_queue = self._scheduler._ready_queue
-            self._scheduler._ready_queue = [] # Clear it before migrating
+        old_ready_queue = self._scheduler.ready_queue_for_frontend() if self._scheduler else []
         
         if scheduler_type == "FCFS":
             self._scheduler = FCFSScheduler()
@@ -562,6 +560,8 @@ class Kernel():
             self._scheduler = NonPreemptivePriorityScheduler()
         elif scheduler_type == "PreemptivePriority":
             self._scheduler = PreemptivePriorityScheduler()
+        elif scheduler_type == "RoundRobin":
+            self._scheduler = RoundRobin()
         
         # Migrate ready queue
         for pcb in old_ready_queue:
