@@ -319,9 +319,8 @@ class AbastractScheduler(ABC):
     def getNext(self):
         pass
 
-    @abstractmethod
     def mustExpropiate(self, PCBInCpu, PCBToAdd):
-        pass
+        return False
 
     @abstractmethod
     def is_empty_ready_queue(self):
@@ -349,12 +348,12 @@ class FCFSScheduler(AbastractScheduler):
         return self._ready_queue.pop(0)
 
     @override
-    def mustExpropiate(self, PCBInCpu, PCBToAdd):
-        return False
-
-    @override
     def is_empty_ready_queue(self):
         return len(self._ready_queue) == 0
+
+    @override
+    def timeout(self):
+        pass
 
     @override
     def ready_queue_for_frontend(self):
@@ -498,7 +497,7 @@ class Kernel():
         self._loader = Loader()
         self._pcb_table = PCBTable()
         self._dispatcher = Dispatcher()
-        self._scheduler = PreemptivePriorityScheduler()
+        self._scheduler = FCFSScheduler()
         self.running_pcb = None
         self._gantt_history = []
         self._idle_count = 0
