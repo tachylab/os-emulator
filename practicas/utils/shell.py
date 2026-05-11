@@ -28,6 +28,7 @@ class Shell:
     def __init__(self, kernel):
         self.kernel = kernel
         self._programs = {}
+        self._batches = {}
         self.kernel._console_output = []
         
         handler = ConsoleHandler(self.kernel)
@@ -36,6 +37,9 @@ class Shell:
 
     def register_program(self, program):
         self._programs[program.name] = program
+
+    def register_batch(self, batch):
+        self._batches[batch.name] = batch
 
     def execute(self, command_str):
         from hardware import log
@@ -50,7 +54,7 @@ class Shell:
         if cmd == "help":
             log.logger.info("Available commands: help, run <name> <priority>, ps, ls, kill <pid>, clear, reset, pause, resume, step, scheduler <FCFS|Priority|PreemptivePriority>")
         elif cmd == "ls":
-            log.logger.info("Available programs: " + ", ".join(self._programs.keys()))
+            log.logger.info("Available programs: " + ", ".join(self._programs.keys()) + " | Batches: " + ", ".join(self._batches.keys()))
         elif cmd == "ps":
             log.logger.info("PID | State | PC")
             for pid, pcb in self.kernel.pcb_table._pcbs.items():
@@ -72,14 +76,16 @@ class Shell:
             log.logger.info("System Reset: Memory and PCB table cleared.")
         elif cmd == "run":
             if len(args) < 1:
-                log.logger.error("Usage: run <program_name> [priority]")
+                log.logger.error("Usage: run <program_or_batch_name> [priority]")
                 return
-            prog_name = args[0]
-            priority = int(args[1]) if len(args) > 1 else 1
-            if prog_name in self._programs:
-                self.kernel.run(self._programs[prog_name], priority)
+            name = args[0]
+            if name in self._batches:
+                self.kernel.run_batch(self._batches[name])
+            elif name in self._programs:
+                priority = int(args[1]) if len(args) > 1 else 1
+                self.kernel.run(self._programs[name], priority)
             else:
-                log.logger.error(f"Program not found: {prog_name}")
+                log.logger.error(f"Program or Batch not found: {name}")
         elif cmd == "kill":
             if len(args) < 1:
                 log.logger.error("Usage: kill <pid>")

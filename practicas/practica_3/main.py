@@ -43,6 +43,12 @@ if __name__ == '__main__':
     # kernel.run(prg2, 2)
     # kernel.run(prg3, 1)
 
+    batch1 = Batch("practica3")
+    batch1.add_program(prg1, 0, 1)
+    batch1.add_program(prg2, 0, 2)
+    batch1.add_program(prg3, 0, 3)
+    kernel.shell.register_batch(batch1)
+
 
 
 
