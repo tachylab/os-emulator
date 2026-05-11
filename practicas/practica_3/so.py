@@ -201,6 +201,10 @@ class IoDeviceController():
     def __repr__(self):
         return "IoDeviceController for {deviceID} running: {currentPCB} waiting: {waiting_queue}".format(deviceID=self._device.deviceId, currentPCB=self._currentPCB, waiting_queue=self._waiting_queue)
 
+    @property
+    def waiting_queue(self):
+        return self._waiting_queue
+
 
 ## emulates the  Interruptions Handlers
 class AbstractInterruptionHandler():
@@ -278,7 +282,7 @@ class StatInterruptionHandler(AbstractInterruptionHandler):
         if self.kernel.running_pcb:
             running_pid = str(self.kernel.running_pcb.pid)
             
-        ready_pids = [str(pcb.pid) for pcb in self.kernel.scheduler._ready_queue]
+        ready_pids = [str(pcb.pid) for pcb in self.kernel.scheduler.ready_queue_for_frontend()]
         
         waiting_pids = [str(pair['pcb'].pid) for pair in self.kernel.ioDeviceController._waiting_queue]
         
@@ -358,6 +362,7 @@ class FCFSScheduler(AbastractScheduler):
 
 #Round-robin podría heredar de FCFSScheduler
 #Para round-robin también tenemos que definirle la _ready_queue
+#Y tmb hay que redefinirle el method timeout
 
 class NonPreemptivePriorityScheduler(AbastractScheduler):
 
@@ -503,7 +508,7 @@ class Kernel():
         self._pause_event.set()
         self._is_stepping = False
         
-        HARDWARE.cpu.enable_stats = False
+        HARDWARE.cpu.enable_stats = True
 
     @property
     def ioDeviceController(self):
