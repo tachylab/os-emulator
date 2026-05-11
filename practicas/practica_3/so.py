@@ -268,8 +268,6 @@ class TimeoutInterruptionHandler(AbstractInterruptionHandler):
     def execute(self, irq):
         self.kernel.timeout()
 
-
-
 class StatInterruptionHandler(AbstractInterruptionHandler):
 
     def execute(self, irq):
@@ -363,6 +361,26 @@ class FCFSScheduler(AbastractScheduler):
 #Para round-robin también tenemos que definirle la _ready_queue
 #Y tmb hay que redefinirle el method timeout
 
+class RoundRobin(FCFSScheduler):
+
+    def __init__(self):
+        HARDWARE.timer.quantum = 3 #cada cuántos ticks se va a switchear el proceso en running
+
+    @override
+    def mustExpropiate(self, PCBInCpu, PCBToAdd):
+        return True
+
+    @override
+    def timeout(self):
+        next_pcb = self.getNext()
+
+        #scheduler.changeTimeout(True)
+
+        self.kernel.add_to_running_if_idle(next_pcb)
+
+        #scheduler.changeTimeout(False)
+
+
 class NonPreemptivePriorityScheduler(AbastractScheduler):
 
     def __init__(self):
@@ -446,7 +464,7 @@ class NonPreemptivePriorityScheduler(AbastractScheduler):
 
             #borramos a los elementos a envejecer de su vieja RQ y los agregamos a su nueva RQ
             while (len(a_eliminar) != 0):
-                print(len(a_eliminar)) #borrar!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+                print(len(a_eliminar))
                 pcb = a_eliminar.pop(0)
                 self._ready_queues[num_rq].remove(pcb)
                 self._ready_queues[num_rq - 1].append(pcb)
@@ -497,7 +515,7 @@ class Kernel():
         self._loader = Loader()
         self._pcb_table = PCBTable()
         self._dispatcher = Dispatcher()
-        self._scheduler = FCFSScheduler()
+        self._scheduler = PreemptivePriorityScheduler()
         self.running_pcb = None
         self._gantt_history = []
         self._idle_count = 0
