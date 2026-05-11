@@ -143,7 +143,7 @@ function renderMemory(memoryArray, currentPc, memoryMap) {
 
         const data = document.createElement('span');
         data.className = 'data';
-        data.textContent = val || '··';
+        data.textContent = (val !== undefined && val !== null && val !== '') ? val : '··';
 
         cell.appendChild(addr);
         cell.appendChild(data);
@@ -280,7 +280,11 @@ function getColorForPid(pid) {
 let lastHistoryLength = 0;
 function renderGanttChart(history) {
     const container = document.getElementById('gantt-container');
-    if (!history || history.length === 0) return;
+    if (!history || history.length === 0) {
+        container.innerHTML = '';
+        lastHistoryLength = 0;
+        return;
+    }
 
     const pidsSet = new Set();
     history.forEach(entry => {
