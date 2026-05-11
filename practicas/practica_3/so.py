@@ -316,8 +316,8 @@ class StatInterruptionHandler(AbstractInterruptionHandler):
 #Esto realmente funciona más como una interfaz
 class AbastractScheduler(ABC):
 
-    def __init__(self):
-        pass
+    def __init__(self, kernel):
+        self._kernel = kernel
 
     @abstractmethod
     def add(self, pcb):
@@ -344,7 +344,8 @@ class AbastractScheduler(ABC):
 
 class FCFSScheduler(AbastractScheduler):
 
-    def __init__(self):
+    def __init__(self, kernel):
+        super().__init__(kernel)
         self._ready_queue = []
 
     @override
@@ -373,8 +374,9 @@ class FCFSScheduler(AbastractScheduler):
 
 class RoundRobin(FCFSScheduler):
 
-    def __init__(self):
-        super().__init__()
+    def __init__(self, kernel):
+        super().__init__(kernel)
+        #me parece que esta línea de abajo no está ejecutando, y por eso el quantum está siendo de 1!!!
         HARDWARE.timer.quantum = 3 #cada cuántos ticks se va a switchear el proceso en running
 
     @override
@@ -387,14 +389,16 @@ class RoundRobin(FCFSScheduler):
 
         #scheduler.changeTimeout(True)
 
-        self.kernel.add_to_running_if_idle(next_pcb)
+        self._kernel.add_to_running_if_idle(next_pcb)
 
         #scheduler.changeTimeout(False)
 
 
 class NonPreemptivePriorityScheduler(AbastractScheduler):
 
-    def __init__(self):
+    def __init__(self, kernel):
+        super().__init__(kernel)
+
         HARDWARE.timer.quantum = 1 #cada cuántos ticks se va a realizar el chequeo de aging
 
         self._ready_queues = dict()
@@ -475,7 +479,6 @@ class NonPreemptivePriorityScheduler(AbastractScheduler):
 
             #borramos a los elementos a envejecer de su vieja RQ y los agregamos a su nueva RQ
             while (len(a_eliminar) != 0):
-                print(len(a_eliminar))
                 pcb = a_eliminar.pop(0)
                 self._ready_queues[num_rq].remove(pcb)
                 self._ready_queues[num_rq - 1].append(pcb)
@@ -526,7 +529,7 @@ class Kernel():
         self._loader = Loader()
         self._pcb_table = PCBTable()
         self._dispatcher = Dispatcher()
-        self._scheduler = RoundRobin()
+        self._scheduler = RoundRobin(self)
         self.running_pcb = None
         self._gantt_history = []
         self._idle_count = 0
