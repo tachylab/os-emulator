@@ -18,9 +18,18 @@
         <div class="header-content">
             <div class="brand">
                 <h1>Sistemas Operativos - Simulador</h1>
+                <span id="idle-tag" class="status-badge idle" style="display: none; margin-left: 10px;">IDLE</span>
             </div>
 
             <div class="header-actions">
+                <div class="scheduler-switcher">
+                    <select id="scheduler-selector" class="dropdown-select">
+                        <option value="PreemptivePriority">Preemptive Priority</option>
+                        <option value="Priority">Non-Preemptive Priority</option>
+                        <option value="FCFS">FCFS</option>
+                    </select>
+                </div>
+
                 <div class="controls-group">
                     <button id="play-pause-btn" class="control-btn" title="Toggle Simulation">
                         <span id="play-pause-icon">Pause</span>
@@ -110,12 +119,8 @@
                         </table>
                     </div>
                 </section>
-            </div>
-
-            <div class="dashboard-col">
-                <h2 class="zone-title">Analysis</h2>
                 <section class="card stats-card">
-                    <h3>STATS</h3>
+                    <h3>ANALYSIS</h3>
                     <div class="table-container mini">
                         <table class="data-table compact stats-table">
                             <thead>
@@ -130,6 +135,17 @@
                             <tbody id="stats-table-body"></tbody>
                             <tfoot id="stats-table-footer"></tfoot>
                         </table>
+                    </div>
+                </section>
+            </div>
+
+            <div class="dashboard-col" id="console-col">
+                <h2 class="zone-title">Console</h2>
+                <section class="card console-card">
+                    <div id="console-output" class="console-output"></div>
+                    <div class="console-input-wrapper">
+                        <span class="prompt">grupo01@os:~$</span>
+                        <input type="text" id="console-input" placeholder="Type command..." autocomplete="off">
                     </div>
                 </section>
             </div>
