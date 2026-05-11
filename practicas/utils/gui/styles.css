@@ -80,6 +80,22 @@ body {
     background: var(--accent);
 }
 
+.dropdown-select {
+    background: var(--bg-card);
+    border: 1px solid var(--border-bright);
+    color: var(--text-bright);
+    padding: 0.35rem 0.75rem;
+    border-radius: var(--radius);
+    font-size: 0.75rem;
+    font-family: var(--font-ui);
+    cursor: pointer;
+    outline: none;
+}
+
+.dropdown-select:hover {
+    border-color: var(--accent);
+}
+
 .control-btn#play-pause-btn {
     background: var(--accent);
 }
@@ -110,6 +126,29 @@ body {
     font-size: 0.9rem;
 }
 
+.brand {
+    display: flex;
+    align-items: center;
+    gap: 15px;
+}
+
+.brand h1 {
+    font-size: 0.9rem;
+    margin: 0;
+    color: var(--text-bright);
+}
+
+#idle-tag {
+    font-size: 0.6rem;
+    padding: 0.1rem 0.5rem;
+    background: rgba(63, 185, 80, 0.2);
+    border: 1px solid var(--success);
+    color: var(--success);
+    border-radius: 4px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+}
+
 .compact-dashboard {
     padding: 1rem;
     display: flex;
@@ -126,6 +165,7 @@ body {
     gap: 1rem;
     min-height: 0;
     flex: 1;
+    overflow: hidden;
 }
 
 .dashboard-col {
@@ -143,6 +183,7 @@ body {
     padding: 0.75rem;
     display: flex;
     flex-direction: column;
+    min-height: 0;
 }
 
 .card h3 {
@@ -158,9 +199,31 @@ body {
     min-height: 0;
 }
 
-#pcb-table-card,
+#pcb-table-card {
+    flex: 1;
+    min-height: 0;
+}
+
 .stats-card {
     flex: 1;
+    min-height: 0;
+}
+
+#console-col {
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+}
+
+.console-card {
+    flex: 1;
+    padding: 0;
+    background: #000;
+    border: 1px solid var(--border-dim);
+    border-radius: var(--radius);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
     min-height: 0;
 }
 
@@ -202,9 +265,10 @@ body {
 .memory-grid.compact {
     display: grid;
     grid-template-columns: repeat(5, 1fr);
-    gap: 4px;
+    gap: 3px;
     overflow-y: auto;
     padding-right: 4px;
+    max-height: 350px;
 }
 
 .memory-cell {
@@ -217,6 +281,17 @@ body {
     align-items: center;
     font-family: var(--font-data);
     font-size: 0.65rem;
+    position: relative;
+}
+
+.pid-tag {
+    position: absolute;
+    top: 2px;
+    right: 3px;
+    font-size: 0.45rem;
+    font-weight: 800;
+    opacity: 0.7;
+    pointer-events: none;
 }
 
 .memory-cell .addr {
@@ -314,9 +389,58 @@ body {
 .dashboard-bottom-row {
     border-top: 1px solid var(--border-dim);
     padding-top: 0.5rem;
-    height: 200px;
+    height: 250px;
     display: flex;
     flex-direction: column;
+}
+
+
+
+.console-output {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 0.75rem;
+    font-family: var(--font-data);
+    font-size: 0.75rem;
+    color: #ffffff;
+    white-space: pre-wrap;
+    line-height: 1.4;
+}
+
+.console-input-wrapper {
+    display: flex;
+    align-items: center;
+    padding: 0.5rem 0.75rem;
+    background: #000;
+    border-top: 1px solid #333;
+    gap: 0.5rem;
+}
+
+.console-input-wrapper .prompt {
+    color: #ffffff;
+    font-family: var(--font-data);
+    font-size: 0.75rem;
+    white-space: nowrap;
+}
+
+.console-input-wrapper input {
+    background: transparent;
+    border: none;
+    color: #ffffff;
+    font-family: var(--font-data);
+    font-size: 0.75rem;
+    width: 100%;
+    outline: none;
+}
+
+.console-output div {
+    margin-bottom: 2px;
+}
+
+::-webkit-scrollbar {
+    width: 4px;
+    height: 4px;
 }
 
 .zone-header {

@@ -17,7 +17,14 @@ let isClockPaused = false;
 function updateDashboard(state) {
     document.getElementById('tick-counter').textContent = state.hardware.tick;
     if (state.kernel && state.kernel.scheduler_type) {
-        document.getElementById('scheduler-type').textContent = state.kernel.scheduler_type;
+        const type = state.kernel.scheduler_type;
+        document.getElementById('scheduler-type').textContent = type;
+
+        const selector = document.getElementById('scheduler-selector');
+        const shortName = type.replace('Scheduler', '');
+        if (selector.value !== shortName && Array.from(selector.options).some(o => o.value === shortName)) {
+            selector.value = shortName;
+        }
     }
 
     document.getElementById('cpu-pc').textContent = state.hardware.cpu_pc;
@@ -34,7 +41,7 @@ function updateDashboard(state) {
         deviceStatusEl.className = 'status-badge busy';
     }
 
-    renderMemory(state.hardware.memory, state.hardware.physical_pc);
+    renderMemory(state.hardware.memory, state.hardware.physical_pc, state.hardware.memory_map);
     renderPcbTable(state.kernel.pcb_table);
     renderQueue('ready-queue', state.kernel.ready_queue, pcb => `PID ${pcb.pid} (PC: ${pcb.pc})`);
     renderQueue('waiting-queue', state.kernel.waiting_queue, item => `PID ${item.pcb.pid} — ${item.instruction}`);
@@ -47,6 +54,67 @@ function updateDashboard(state) {
 
     isClockPaused = state.kernel.clock_paused;
     updateClockUI(isClockPaused);
+
+    if (state.kernel.console_output) {
+        updateConsole(state.kernel.console_output);
+    }
+
+    const cpuIsIdle = !state.hardware.cpu || state.hardware.cpu.pid === -1;
+    const readyIsEmpty = !state.kernel.ready_queue || state.kernel.ready_queue.length === 0;
+    const waitingIsEmpty = !state.kernel.waiting_queue || state.kernel.waiting_queue.length === 0;
+
+    const isActuallyIdle = cpuIsIdle && readyIsEmpty && waitingIsEmpty;
+
+    const idleTag = document.getElementById('idle-tag');
+    if (idleTag) {
+        idleTag.style.display = isActuallyIdle ? 'inline-block' : 'none';
+    }
+}
+
+let currentConsoleLines = [];
+function updateConsole(lines) {
+    if (!lines) return;
+
+    if (lines.length === 0) {
+        if (currentConsoleLines.length > 0) {
+            document.getElementById('console-output').innerHTML = '';
+            currentConsoleLines = [];
+        }
+        return;
+    }
+
+    let changed = false;
+    if (lines.length !== currentConsoleLines.length) {
+        changed = true;
+    } else {
+        for (let i = 0; i < lines.length; i++) {
+            if (lines[i] !== currentConsoleLines[i]) {
+                changed = true;
+                break;
+            }
+        }
+    }
+
+    if (!changed) return;
+    currentConsoleLines = [...lines];
+
+    const consoleEl = document.getElementById('console-output');
+
+    const isScrolledToBottom = consoleEl.scrollHeight - consoleEl.scrollTop <= consoleEl.clientHeight + 20;
+    const currentScrollTop = consoleEl.scrollTop;
+
+    consoleEl.innerHTML = '';
+    lines.forEach(line => {
+        const div = document.createElement('div');
+        div.textContent = line;
+        consoleEl.appendChild(div);
+    });
+
+    if (isScrolledToBottom) {
+        consoleEl.scrollTop = consoleEl.scrollHeight;
+    } else {
+        consoleEl.scrollTop = currentScrollTop;
+    }
 }
 
 function updateClockUI(isPaused) {
@@ -67,7 +135,7 @@ function updateClockUI(isPaused) {
     }
 }
 
-function renderMemory(memoryArray, currentPc) {
+function renderMemory(memoryArray, currentPc, memoryMap) {
     const grid = document.getElementById('memory-grid');
     grid.innerHTML = '';
 
@@ -79,8 +147,14 @@ function renderMemory(memoryArray, currentPc) {
             cell.classList.add('active');
         }
 
-        if (val !== '') {
+        const pid = memoryMap[index];
+        if (pid !== undefined) {
             cell.classList.add('has-data');
+            const tag = document.createElement('span');
+            tag.className = 'pid-tag';
+            tag.textContent = `P${pid}`;
+            tag.style.color = getColorForPid(pid);
+            cell.appendChild(tag);
         }
 
         const addr = document.createElement('span');
@@ -89,7 +163,7 @@ function renderMemory(memoryArray, currentPc) {
 
         const data = document.createElement('span');
         data.className = 'data';
-        data.textContent = val || '··';
+        data.textContent = (val !== undefined && val !== null && val !== '') ? val : '··';
 
         cell.appendChild(addr);
         cell.appendChild(data);
@@ -226,10 +300,17 @@ function getColorForPid(pid) {
 let lastHistoryLength = 0;
 function renderGanttChart(history) {
     const container = document.getElementById('gantt-container');
-    if (!history || history.length === 0) return;
+    if (!history || history.length === 0) {
+        container.innerHTML = '';
+        lastHistoryLength = 0;
+        return;
+    }
+
+    const MAX_TICKS = 100;
+    const renderHistory = history.length > MAX_TICKS ? history.slice(history.length - MAX_TICKS) : history;
 
     const pidsSet = new Set();
-    history.forEach(entry => {
+    renderHistory.forEach(entry => {
         if (entry.running !== 'Idle') pidsSet.add(entry.running);
         entry.ready.forEach(pid => pidsSet.add(pid));
         entry.waiting.forEach(pid => pidsSet.add(pid));
@@ -237,14 +318,14 @@ function renderGanttChart(history) {
 
     const sortedPids = Array.from(pidsSet).sort((a, b) => parseInt(a) - parseInt(b));
     let tableHtml = '<table class="gantt-table"><thead><tr><th>Process</th>';
-    history.forEach(entry => {
+    renderHistory.forEach(entry => {
         tableHtml += `<th>${entry.tick}</th>`;
     });
     tableHtml += '</tr></thead><tbody>';
 
     sortedPids.forEach(pid => {
         tableHtml += `<tr><td>${pid}</td>`;
-        history.forEach(entry => {
+        renderHistory.forEach(entry => {
             let cellContent = '';
             let cellClass = '';
             let style = '';
@@ -266,16 +347,16 @@ function renderGanttChart(history) {
         tableHtml += '</tr>';
     });
 
-    tableHtml += '<tr class="gantt-separator"><td colspan="' + (history.length + 1) + '"></td></tr>';
+    tableHtml += '<tr class="gantt-separator"><td colspan="' + (renderHistory.length + 1) + '"></td></tr>';
 
     tableHtml += '<tr><td><strong>READY</strong></td>';
-    history.forEach(entry => {
+    renderHistory.forEach(entry => {
         tableHtml += `<td class="gantt-queue-cell">[${entry.ready.join(',')}]</td>`;
     });
     tableHtml += '</tr>';
 
     tableHtml += '<tr><td><strong>WAITING</strong></td>';
-    history.forEach(entry => {
+    renderHistory.forEach(entry => {
         tableHtml += `<td class="gantt-queue-cell">[${entry.waiting.join(',')}]</td>`;
     });
     tableHtml += '</tr>';
@@ -387,6 +468,64 @@ document.getElementById('export-gantt-btn').addEventListener('click', () => {
     a.href = url;
     a.download = 'gantt.txt';
     a.click();
+});
+
+let commandHistory = [];
+let historyIndex = -1;
+
+document.getElementById('console-input').addEventListener('keydown', async (e) => {
+    const input = e.target;
+
+    if (e.key === 'Enter') {
+        const command = input.value.trim();
+        if (command) {
+            if (commandHistory.length === 0 || commandHistory[commandHistory.length - 1] !== command) {
+                commandHistory.push(command);
+                if (commandHistory.length > 3) commandHistory.shift();
+            }
+            historyIndex = commandHistory.length;
+
+            try {
+                await fetch('/api/console/command', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ command })
+                });
+                input.value = '';
+            } catch (err) {
+                console.error('Error sending command:', err);
+            }
+        }
+    } else if (e.key === 'ArrowUp') {
+        if (historyIndex > 0) {
+            historyIndex--;
+            input.value = commandHistory[historyIndex];
+            setTimeout(() => input.setSelectionRange(input.value.length, input.value.length), 0);
+        }
+        e.preventDefault();
+    } else if (e.key === 'ArrowDown') {
+        if (historyIndex < commandHistory.length - 1) {
+            historyIndex++;
+            input.value = commandHistory[historyIndex];
+        } else {
+            historyIndex = commandHistory.length;
+            input.value = '';
+        }
+        e.preventDefault();
+    }
+});
+
+document.getElementById('scheduler-selector').addEventListener('change', async (e) => {
+    const type = e.target.value;
+    try {
+        await fetch('/api/kernel/scheduler', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ type, quantum: 3 })
+        });
+    } catch (err) {
+        console.error('Error changing scheduler:', err);
+    }
 });
 
 // Init
