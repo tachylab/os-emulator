@@ -305,7 +305,7 @@ class StatInterruptionHandler(AbstractInterruptionHandler):
 class AbastractScheduler(ABC):
 
     def __init__(self):
-        self._ready_queue = []
+        pass
 
     @abstractmethod
     def add(self, pcb):
@@ -325,6 +325,10 @@ class AbastractScheduler(ABC):
 
     @abstractmethod
     def timeout(self):
+        pass
+
+    @abstractmethod
+    def ready_queue_for_frontend(self):
         pass
 
 class FCFSScheduler(AbastractScheduler):
@@ -347,6 +351,10 @@ class FCFSScheduler(AbastractScheduler):
     @override
     def is_empty_ready_queue(self):
         return len(self._ready_queue) == 0
+
+    @override
+    def ready_queue_for_frontend(self):
+        return self._ready_queue
 
 #Round-robin podría heredar de FCFSScheduler
 #Para round-robin también tenemos que definirle la _ready_queue
@@ -442,6 +450,14 @@ class NonPreemptivePriorityScheduler(AbastractScheduler):
                 pcb.tick_entrada_rq = HARDWARE.clock.currentTick
 
             num_rq += 1
+
+    @override
+    def ready_queue_for_frontend(self):
+        lista_de_rqs = list(self._ready_queues.values())
+        aplanada = []
+        for sublista in lista_de_rqs:
+            aplanada.extend(sublista)
+        return aplanada
 
 class PreemptivePriorityScheduler(NonPreemptivePriorityScheduler):
 
