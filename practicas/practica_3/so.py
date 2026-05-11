@@ -1,8 +1,6 @@
 #!/usr/bin/env python
 from typing import override
 
-from uaclient.contract_data_types import Override
-
 from hardware import *
 import log
 from enum import Enum, auto

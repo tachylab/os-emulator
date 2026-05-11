@@ -13,7 +13,7 @@ class ConsoleHandler(logging.Handler):
         is_noise = "tick:" in msg or "cpu - NOOP" in msg or "#STAT irq" in msg
         if is_noise:
             has_cpu = self.kernel.running_pcb is not None
-            has_ready = len(self.kernel.scheduler._ready_queue) > 0
+            has_ready = len(self.kernel.scheduler.ready_queue_for_frontend()) > 0
             has_waiting = (len(self.kernel.ioDeviceController._waiting_queue) > 0 or 
                            self.kernel.ioDeviceController._currentPCB is not None)
             
