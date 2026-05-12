@@ -57,13 +57,26 @@ class Shell:
         args = parts[1:]
 
         if cmd == "help":
-            self._print("Available commands: help, run <name> <priority>, ps, ls, kill <pid>, clear, reset, pause, resume, step, scheduler <FCFS|Priority|PreemptivePriority>")
+            self._print("Available commands: help, run <name> <priority>, ps, ls, kill <pid>, mem, clear, reset, pause, resume, step, scheduler <FCFS|Priority|PreemptivePriority>")
         elif cmd == "ls":
             self._print("Available programs: " + ", ".join(self._programs.keys()) + " | Batches: " + ", ".join(self._batches.keys()))
         elif cmd == "ps":
             self._print("PID | State | PC")
             for pid, pcb in self.kernel.pcb_table._pcbs.items():
                 self._print(f"{pid} | {pcb.state.name} | {pcb.pc}")
+        elif cmd == "mem":
+            try:
+                from hardware import HARDWARE
+                from tabulate import tabulate
+                table_data = []
+                for addr, content in enumerate(HARDWARE.memory._cells):
+                    pid = self.kernel.loader._memory_map.get(addr, "-")
+                    table_data.append((addr, content, pid))
+                
+                msg = tabulate(table_data, headers=["Addr", "Content", "PID"], tablefmt='psql')
+                self._print(msg)
+            except Exception as e:
+                self._print(f"Error displaying memory: {str(e)}")
         elif cmd == "scheduler":
             if len(args) < 1:
                 self._print("Usage: scheduler <FCFS|Priority|PreemptivePriority>")
