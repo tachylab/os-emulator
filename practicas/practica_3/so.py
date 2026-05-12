@@ -376,22 +376,19 @@ class RoundRobin(FCFSScheduler):
 
     def __init__(self, kernel):
         super().__init__(kernel)
-        #me parece que esta línea de abajo no está ejecutando, y por eso el quantum está siendo de 1!!!
         HARDWARE.timer.quantum = 3 #cada cuántos ticks se va a switchear el proceso en running
 
     @override
     def mustExpropiate(self, PCBInCpu, PCBToAdd):
-        return True
+        return True and HARDWARE.clock.currentTick != 0
 
     @override
     def timeout(self):
+        HARDWARE.timer.reset()
+
         next_pcb = self.getNext()
 
-        #scheduler.changeTimeout(True)
-
         self._kernel.add_to_running_if_idle(next_pcb)
-
-        #scheduler.changeTimeout(False)
 
 
 class NonPreemptivePriorityScheduler(AbastractScheduler):
@@ -628,12 +625,12 @@ class Kernel():
 
     def add_if_can_expropiate(self, pcb_to_add):
         old_pcb = self.running_pcb
-        if self._scheduler.mustExpropiate(old_pcb, pcb_to_add):
+        if self._scheduler.mustExpropiate(old_pcb, pcb_to_add): #si se puede expropiar tiempo de cpu, se expropia
             self.dispatcher.save(old_pcb)
             old_pcb.state = StatePCB.READY 
             self.context_switch(pcb_to_add)
             self._scheduler.add(old_pcb)
-        else:
+        else: #si no, entonces se carga el pcb en la ready queue
             pcb_to_add.state = StatePCB.READY
             self._scheduler.add(pcb_to_add)
 
