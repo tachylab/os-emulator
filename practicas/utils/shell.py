@@ -60,7 +60,7 @@ class Shell:
             self._print(f"  {len(self._input_buffer)}: {command_str}")
             return
 
-        self._print(f"grupo01@os:~$ {command_str}")
+        self._print(f"G01-DOS:\> {command_str}")
         parts = command_str.split()
         if not parts:
             return
@@ -69,8 +69,28 @@ class Shell:
         args = parts[1:]
 
         if cmd == "help":
-            self._print("Available commands: help, run <name> <priority>, ps, ls, kill <pid>, mem, clear, reset, pause, resume, step, scheduler <FCFS|Priority|PreemptivePriority>, write <name>")
-        elif cmd == "ls":
+            self._print("\n" + "="*40)
+            self._print("       G01-DOS HELP SYSTEM")
+            self._print("="*40)
+            self._print("\n[ Process Management ]")
+            self._print("  RUN <name> [pri] : Execute a program/batch")
+            self._print("  PS               : List active processes")
+            self._print("  KILL <pid>       : Terminate a process")
+            self._print("  SCHEDULER <type> : Change scheduler (FCFS, Priority, etc)")     
+            self._print("  DIR / LS         : List registered programs")
+            self._print("  MEM              : Show physical memory dump")
+            self._print("  WRITE <name>     : Create a program on the fly")
+            self._print("  TYPE <name>      : Show program instructions")
+            self._print("  DEL <name>       : Delete a program")
+            self._print("  REN <old> <new>  : Rename a program")
+            self._print("  PAUSE / RESUME   : Toggle simulation")
+            self._print("  STEP             : Execute one tick (if paused)")
+            self._print("  CLS / CLEAR      : Clear console output")
+            self._print("  VER              : Show OS version")
+            self._print("  TIME             : Show current system tick")
+            self._print("  RESET            : Wipe memory and PCB table")
+            self._print("\n" + "="*40 + "\n")
+        elif cmd == "ls" or cmd == "dir":
             self._print("Available programs: " + ", ".join(self._programs.keys()) + " | Batches: " + ", ".join(self._batches.keys()))
         elif cmd == "ps":
             self._print("PID | State | PC")
@@ -101,8 +121,12 @@ class Shell:
             sched_type = args[0]
             self.kernel.change_scheduler(sched_type)
             self._print(f"Scheduler changed to: {sched_type}")
-        elif cmd == "clear":
+        elif cmd == "clear" or cmd == "cls":
             self.kernel._console_output.clear()
+        elif cmd == "ver":
+            self._print(f"G01-DOS [Version 01.0{self.kernel.version}]")
+        elif cmd == "time" or cmd == "date":
+            self._print(f"Current System Tick: {HARDWARE.clock.currentTick}")
         elif cmd == "reset":
             self.kernel.loader._next_dir_to_load = 0
             self.kernel.loader._memory_map.clear()
@@ -147,26 +171,55 @@ class Shell:
         elif cmd == "resume":
             self.kernel.simulation.unpause()
             self._print("Simulation Resumed.")
-        elif cmd == "write" or cmd == "cat":
+        elif cmd == "write" or cmd == "cat" or cmd == "type":
             if len(args) < 1:
-                self._print("Usage: write <filename>")
+                self._print(f"Usage: {cmd} <filename>")
                 return
             
             filename = args[0]
-            if not filename.endswith(".exe"):
+            if not filename.endswith(".exe") and filename not in self._programs:
                 filename += ".exe"
             
-            if cmd == "cat" and filename in self._programs:
+            if (cmd == "cat" or cmd == "type") and filename in self._programs:
                 prog = self._programs[filename]
-                self._print(f"Content of {filename}:")
+                self._print(f"Reading {filename}...")
                 for idx, instr in enumerate(prog.instructions):
                     self._print(f"  {idx}: {instr}")
+                return
+            elif cmd == "cat" or cmd == "type":
+                self._print(f"File not found: {filename}")
                 return
 
             self._current_file = filename
             self._input_mode = True
             self._input_buffer = []
             self._print(f"Creating {self._current_file}. Type instructions (CPU n, IO) and finish with 'END'.")
+        elif cmd == "del" or cmd == "erase":
+            if len(args) < 1:
+                self._print("Usage: del <filename>")
+                return
+            filename = args[0]
+            if not filename.endswith(".exe") and filename not in self._programs:
+                filename += ".exe"
+            if filename in self._programs:
+                del self._programs[filename]
+                self._print(f"Deleted {filename}.")
+            else:
+                self._print(f"File not found: {filename}")
+        elif cmd == "ren" or cmd == "rename":
+            if len(args) < 2:
+                self._print("Usage: ren <oldname> <newname>")
+                return
+            old, new = args[0], args[1]
+            if not old.endswith(".exe") and old not in self._programs: old += ".exe"
+            if not new.endswith(".exe"): new += ".exe"
+            
+            if old in self._programs:
+                self._programs[new] = self._programs.pop(old)
+                self._programs[new]._name = new
+                self._print(f"Renamed {old} to {new}.")
+            else:
+                self._print(f"File not found: {old}")
         elif cmd == "step":
             if self.kernel.simulation.clock_paused:
                 self.kernel.simulation.step()

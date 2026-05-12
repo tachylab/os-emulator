@@ -119,7 +119,7 @@ function updateDashboard(state) {
             consoleInput.placeholder = "Type instruction (e.g. CPU 2) or 'END'...";
             consolePrompt.style.color = "var(--accent)";
         } else {
-            consolePrompt.textContent = "grupo01@os:~$";
+            consolePrompt.textContent = "G01-DOS:\\>";
             consoleInput.placeholder = "Type command...";
             consolePrompt.style.color = "";
         }

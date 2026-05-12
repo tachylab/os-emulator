@@ -11,7 +11,7 @@ import gui_server
 ##
 if __name__ == '__main__':
     log.setupLogger()
-    log.logger.info('Starting emulator')
+    log.logger.info('Starting G01-DOS')
 
     ## setup our hardware and set memory size to 25 "cells"
     HARDWARE.setup(25)
