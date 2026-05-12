@@ -75,6 +75,10 @@ function updateDashboard(state) {
     const runningPid = state.kernel.running_pcb ? state.kernel.running_pcb.pid : 'Idle';
     document.getElementById('cpu-pid').textContent = runningPid;
 
+    document.getElementById('mmu-logical').textContent = state.hardware.cpu_pc;
+    document.getElementById('mmu-base').textContent = state.hardware.mmu_base;
+    document.getElementById('mmu-physical').textContent = state.hardware.physical_pc;
+
     document.getElementById('device-id').textContent = state.hardware.device.id;
     const deviceStatusEl = document.getElementById('device-status');
     if (state.hardware.device.idle) {

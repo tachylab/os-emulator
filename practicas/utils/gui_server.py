@@ -95,6 +95,10 @@ class GUIHandler(http.server.SimpleHTTPRequestHandler):
             
         tick = getattr(HARDWARE.clock, 'currentTick', 0)
         
+        mmu_base = 0
+        if hasattr(HARDWARE, 'mmu'):
+            mmu_base = getattr(HARDWARE.mmu, 'baseDir', 0)
+
         # Serializa el kernel
         running_pcb = None
         ready_queue = []
@@ -152,6 +156,7 @@ class GUIHandler(http.server.SimpleHTTPRequestHandler):
                 "physical_pc": physical_pc,
                 "memory": memory_cells,
                 "memory_map": memory_map,
+                "mmu_base": mmu_base,
                 "device": {
                     "id": device_id,
                     "idle": device_idle
