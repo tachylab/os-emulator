@@ -38,27 +38,6 @@ class Shell:
         handler = ConsoleHandler(self.kernel)
         handler.setFormatter(logging.Formatter('%(message)s'))
         logging.getLogger().addHandler(handler)
-        
-        self.boot()
-
-    def boot(self):
-        self._print(f"G01-DOS [v01.0{self.kernel.version}]")
-        self._print("Copyright (C) 2026 Grupo 01 - UNQ.")
-        self._print("")
-    
-        self._print("CPU: VNA-Compatible Processor")
-    
-        from hardware import HARDWARE
-        self._print(f"RAM: {HARDWARE.memory.size} Cells OK")
-    
-        self._print(f"I/O: {HARDWARE.ioDevice.deviceId} Controller Found")
-        self._print("STORAGE: 1 Virtual Disk Drive Detected")
-        self._print("")
-    
-        self._print("Booting Kernel...")
-        self._print("System Ready.")
-        self._print("Type 'HELP' to begin.")
-        self._print("")
 
     def register_program(self, program):
         self._programs[program.name] = program

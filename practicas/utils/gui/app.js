@@ -666,6 +666,61 @@ document.querySelectorAll('.console-tab').forEach(tab => {
     });
 });
 
-// Init
-setInterval(fetchState, 500);
-fetchState();
+async function startBootSequence(state) {
+    if (!state) return;
+
+    const overlay = document.getElementById('boot-overlay');
+    const logs = document.getElementById('boot-logs');
+
+    const version = state.kernel.version || 3;
+    const ramSize = state.hardware.memory ? state.hardware.memory.length : 0;
+    const deviceId = state.hardware.device ? state.hardware.device.id : "Unknown";
+
+    const lines = [
+        `G01-DOS [v01.0${version}]`,
+        "Copyright (C) 2026 Grupo 01 - UNQ.",
+        "",
+        "CPU: VNA-Compatible Processor... OK",
+        `RAM: ${ramSize} Cells... OK`,
+        `I/O: ${deviceId} Controller Found`,
+        "STORAGE: 1 Virtual Disk Drive Detected",
+        "",
+        "Booting Kernel...",
+        "System Ready.",
+    ];
+
+    for (const line of lines) {
+        const div = document.createElement('div');
+        div.className = 'boot-line';
+        div.textContent = line ? `> ${line}` : "";
+        logs.appendChild(div);
+        logs.scrollTop = logs.scrollHeight;
+        await new Promise(r => setTimeout(r, 100 + Math.random() * 150));
+    }
+
+    await new Promise(r => setTimeout(r, 800));
+    overlay.style.transition = 'opacity 0.8s ease-out';
+    overlay.style.opacity = '0';
+    setTimeout(() => overlay.remove(), 800);
+}
+
+let bootStarted = false;
+async function initApp() {
+    try {
+        const response = await fetch(API_URL);
+        const state = await response.json();
+        updateDashboard(state);
+
+        if (!bootStarted) {
+            bootStarted = true;
+            await startBootSequence(state);
+        }
+    } catch (e) {
+        console.error("Boot failed to fetch initial state:", e);
+        startBootSequence({ kernel: { version: 3 }, hardware: { memory: { length: 25 }, device: { id: "Printer" } } });
+    }
+
+    setInterval(fetchState, 500);
+}
+
+initApp();
