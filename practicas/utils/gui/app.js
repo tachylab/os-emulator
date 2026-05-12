@@ -110,6 +110,21 @@ function updateDashboard(state) {
         updateConsoleOutput('logs-output', state.kernel.system_logs);
     }
 
+    const consolePrompt = document.querySelector('#console-view .prompt');
+    const consoleInput = document.getElementById('console-input');
+
+    if (consolePrompt && consoleInput && state.kernel) {
+        if (state.kernel.input_mode) {
+            consolePrompt.textContent = `${state.kernel.current_file || 'program'} >`;
+            consoleInput.placeholder = "Type instruction (e.g. CPU 2) or 'END'...";
+            consolePrompt.style.color = "var(--accent)";
+        } else {
+            consolePrompt.textContent = "grupo01@os:~$";
+            consoleInput.placeholder = "Type command...";
+            consolePrompt.style.color = "";
+        }
+    }
+
     const cpuIsIdle = !state.hardware.cpu || state.hardware.cpu.pid === -1;
     const readyIsEmpty = !state.kernel.ready_queue || state.kernel.ready_queue.length === 0;
     const waitingIsEmpty = !state.kernel.waiting_queue || state.kernel.waiting_queue.length === 0;

@@ -27,16 +27,23 @@ class GUIHandler(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
         try:
             if self.path == '/api/state':
+                state = self.get_system_state()
+                response_data = json.dumps(state).encode('utf-8')
+                
                 self.send_response(200)
                 self.send_header('Content-type', 'application/json')
+                self.send_header('Content-Length', len(response_data))
                 self.end_headers()
                 
-                state = self.get_system_state()
-                self.wfile.write(json.dumps(state).encode('utf-8'))
+                self.wfile.write(response_data)
             else:
                 super().do_GET()
-        except (BrokenPipeError, ConnectionResetError):
-            pass
+        except Exception as e:
+            print(f"Error handling GET {self.path}: {str(e)}")
+            try:
+                self.send_error(500, str(e))
+            except:
+                pass
 
     def do_POST(self):
         try:
@@ -110,9 +117,15 @@ class GUIHandler(http.server.SimpleHTTPRequestHandler):
         memory_map = {}
         cpu_pid = -1
         kernel_version = 1
+        input_mode = False
+        current_file = ""
         
         if _kernel:
             kernel_version = getattr(_kernel, 'version', 1)
+            if hasattr(_kernel, 'shell'):
+                input_mode = getattr(_kernel.shell, '_input_mode', False)
+                current_file = getattr(_kernel.shell, '_current_file', "")
+
             if hasattr(_kernel, 'simulation'):
                 clock_paused = getattr(_kernel.simulation, 'clock_paused', False)
                 
@@ -175,7 +188,9 @@ class GUIHandler(http.server.SimpleHTTPRequestHandler):
                 "clock_paused": clock_paused,
                 "console_output": console_output,
                 "system_logs": system_logs,
-                "version": kernel_version
+                "version": kernel_version,
+                "input_mode": input_mode,
+                "current_file": current_file
             },
             "gantt_history": gantt_history
         }

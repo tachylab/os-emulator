@@ -31,6 +31,9 @@ class Shell:
         self._batches = {}
         self.kernel._console_output = []
         self.kernel._system_logs = []
+        self._input_mode = False
+        self._input_buffer = []
+        self._current_file = None
         
         handler = ConsoleHandler(self.kernel)
         handler.setFormatter(logging.Formatter('%(message)s'))
@@ -48,6 +51,15 @@ class Shell:
             self.kernel._console_output.pop(0)
 
     def execute(self, command_str):
+        if self._input_mode:
+            if command_str.strip().upper() == "END":
+                self._input_mode = False
+                self._finish_writing()
+                return
+            self._input_buffer.append(command_str)
+            self._print(f"  {len(self._input_buffer)}: {command_str}")
+            return
+
         self._print(f"grupo01@os:~$ {command_str}")
         parts = command_str.split()
         if not parts:
@@ -57,7 +69,7 @@ class Shell:
         args = parts[1:]
 
         if cmd == "help":
-            self._print("Available commands: help, run <name> <priority>, ps, ls, kill <pid>, mem, clear, reset, pause, resume, step, scheduler <FCFS|Priority|PreemptivePriority>")
+            self._print("Available commands: help, run <name> <priority>, ps, ls, kill <pid>, mem, clear, reset, pause, resume, step, scheduler <FCFS|Priority|PreemptivePriority>, write <name>")
         elif cmd == "ls":
             self._print("Available programs: " + ", ".join(self._programs.keys()) + " | Batches: " + ", ".join(self._batches.keys()))
         elif cmd == "ps":
@@ -148,8 +160,55 @@ class Shell:
         elif cmd == "resume":
             self.kernel.simulation.unpause()
             self._print("Simulation Resumed.")
+        elif cmd == "write" or cmd == "cat":
+            if len(args) < 1:
+                self._print("Usage: write <filename>")
+                return
+            
+            filename = args[0]
+            if not filename.endswith(".exe"):
+                filename += ".exe"
+            
+            if cmd == "cat" and filename in self._programs:
+                prog = self._programs[filename]
+                self._print(f"Content of {filename}:")
+                for idx, instr in enumerate(prog.instructions):
+                    self._print(f"  {idx}: {instr}")
+                return
+
+            self._current_file = filename
+            self._input_mode = True
+            self._input_buffer = []
+            self._print(f"Creating {self._current_file}. Type instructions (CPU n, IO) and finish with 'END'.")
         elif cmd == "step":
             if self.kernel.simulation.clock_paused:
                 self.kernel.simulation.step()
             else:
                 self._print("Error: System must be paused to step.")
+
+    def _finish_writing(self):
+        from hardware import INSTRUCTION_CPU, INSTRUCTION_IO
+        from so import Program
+        
+        instructions = []
+        for line in self._input_buffer:
+            parts = line.split()
+            if not parts: continue
+            instr = parts[0].upper()
+            if instr == "CPU":
+                count = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 1
+                instructions.extend([INSTRUCTION_CPU] * count)
+            elif instr == "IO":
+                instructions.append(INSTRUCTION_IO)
+            else:
+                self._print(f"Warning: Ignoring unknown instruction '{instr}'")
+        
+        if not instructions:
+            self._print("Error: Program has no instructions. Aborting.")
+            return
+
+        new_prog = Program(self._current_file, instructions)
+        self.register_program(new_prog)
+        self._print(f"Program '{self._current_file}' registered with {len(instructions)} instructions.")
+        self._current_file = None
+        self._input_buffer = []
