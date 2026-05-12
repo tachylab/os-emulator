@@ -39,9 +39,9 @@ if __name__ == '__main__':
     kernel.shell.register_program(prg3)
 
     # execute all programs "concurrently"
-    # kernel.run(prg1, 3)
-    # kernel.run(prg2, 2)
-    # kernel.run(prg3, 1)
+    kernel.run(prg1, 3)
+    kernel.run(prg2, 2)
+    kernel.run(prg3, 1)
 
     batch1 = Batch("practica3")
     batch1.add_program(prg1, 0, 1)
