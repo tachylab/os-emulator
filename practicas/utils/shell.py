@@ -38,6 +38,27 @@ class Shell:
         handler = ConsoleHandler(self.kernel)
         handler.setFormatter(logging.Formatter('%(message)s'))
         logging.getLogger().addHandler(handler)
+        
+        self.boot()
+
+    def boot(self):
+        self._print(f"G01-DOS [v01.0{self.kernel.version}]")
+        self._print("Copyright (C) 2026 Grupo 01 - UNQ.")
+        self._print("")
+    
+        self._print("CPU: VNA-Compatible Processor")
+    
+        from hardware import HARDWARE
+        self._print(f"RAM: {HARDWARE.memory.size} Cells OK")
+    
+        self._print(f"I/O: {HARDWARE.ioDevice.deviceId} Controller Found")
+        self._print("STORAGE: 1 Virtual Disk Drive Detected")
+        self._print("")
+    
+        self._print("Booting Kernel...")
+        self._print("System Ready.")
+        self._print("Type 'HELP' to begin.")
+        self._print("")
 
     def register_program(self, program):
         self._programs[program.name] = program
@@ -124,8 +145,15 @@ class Shell:
         elif cmd == "clear" or cmd == "cls":
             self.kernel._console_output.clear()
         elif cmd == "ver":
-            self._print(f"G01-DOS [Version 01.0{self.kernel.version}]")
+            self._print(r"  ____  ___  _       ____   ___  ____  ")
+            self._print(r" / ___|/ _ \/ |     |  _ \ / _ \/ ___| ")
+            self._print(r"| |  _| | | | |_____| | | | | | \___ \ ")
+            self._print(r"| |_| | |_| | |_____| |_| | |_| |___) |")
+            self._print(r" \____|\___/|_|     |____/ \___/|____/ ")
+            self._print(f"\nG01-DOS [Version 01.0{self.kernel.version}]")
+            self._print("(c) 2026 Grupo 01 - UNQ.")
         elif cmd == "time" or cmd == "date":
+            from hardware import HARDWARE
             self._print(f"Current System Tick: {HARDWARE.clock.currentTick}")
         elif cmd == "reset":
             self.kernel.loader._next_dir_to_load = 0

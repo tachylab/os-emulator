@@ -183,6 +183,12 @@ function updateConsoleOutput(elementId, lines) {
     consoleEl.innerHTML = '';
     lines.forEach(line => {
         const div = document.createElement('div');
+
+        if (line.includes('[OK]') || line.includes('success')) div.style.color = 'var(--success)';
+        else if (line.includes('[ERROR]') || line.includes('fail')) div.style.color = 'var(--danger)';
+        else if (line.includes('G01-DOS') || line.includes('BIOS')) div.style.color = 'var(--accent)';
+        else if (line.includes('[WARN]') || line.includes('warning')) div.style.color = 'var(--warning)';
+
         div.textContent = line;
         consoleEl.appendChild(div);
     });
