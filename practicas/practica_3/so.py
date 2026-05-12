@@ -372,10 +372,6 @@ class FCFSScheduler(AbastractScheduler):
     def ready_queue_for_frontend(self):
         return self._ready_queue
 
-#Round-robin podría heredar de FCFSScheduler
-#Para round-robin también tenemos que definirle la _ready_queue
-#Y tmb hay que redefinirle el method timeout
-
 class RoundRobin(FCFSScheduler):
 
     def __init__(self, kernel):
@@ -385,6 +381,7 @@ class RoundRobin(FCFSScheduler):
     @override
     def mustExpropiate(self, PCBInCpu, PCBToAdd):
         #Queremos evitar el caso de que un proceso recién cargado o uno que vuelve del IOdevice expropie
+        #La otra opción es usar un timeoutEnabled que se activa solo en el handler de timeout, y, tras la operación, se desactiva.
         return PCBToAdd.state != StatePCB.NEW and PCBToAdd.state != StatePCB.WAITING
 
     @override
