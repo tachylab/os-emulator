@@ -171,6 +171,14 @@ class Program(): # Emulates a compiled program
     def __repr__(self):
         return "Program({name}, {instructions})".format(name=self._name, instructions=self._instructions)
 
+class Batch():
+    def __init__(self, name):
+        self.name = name
+        self.programs = []
+    
+    def add_program(self, program, tick, priority=1):
+        self.programs.append({'program': program, 'tick': tick, 'priority': priority})
+
 
 ## emulates an Input/Output device controller (driver)
 class IoDeviceController():
@@ -285,6 +293,12 @@ class StatInterruptionHandler(AbstractInterruptionHandler):
         self.kernel.simulation.wait_if_paused()
         
         tick = HARDWARE.clock.currentTick
+        
+        if hasattr(self.kernel, '_pending_runs'):
+            runs_to_execute = [r for r in self.kernel._pending_runs if tick >= r['target_tick']]
+            for r in runs_to_execute:
+                threading.Thread(target=self.kernel.run, args=(r['program'], r['priority'])).start()
+                self.kernel._pending_runs.remove(r)
         
         running_pid = "Idle"
         if self.kernel.running_pcb:
@@ -531,16 +545,16 @@ class Kernel():
         self._gantt_history = []
         self._idle_count = 0
         self._console_output = []
+        self._system_logs = []
+        self._pending_runs = []
+        self.version = 3
         HARDWARE.cpu.enable_stats = True
 
         self.simulation = SimulationControls(self)
         self.shell = Shell(self)
 
     def change_scheduler(self, scheduler_type):
-        old_ready_queue = []
-        if self._scheduler:
-            old_ready_queue = self._scheduler._ready_queue
-            self._scheduler._ready_queue = [] # Clear it before migrating
+        old_ready_queue = self._scheduler.ready_queue_for_frontend() if self._scheduler else []
         
         if scheduler_type == "FCFS":
             self._scheduler = FCFSScheduler()
@@ -548,6 +562,8 @@ class Kernel():
             self._scheduler = NonPreemptivePriorityScheduler()
         elif scheduler_type == "PreemptivePriority":
             self._scheduler = PreemptivePriorityScheduler()
+        elif scheduler_type == "RoundRobin":
+            self._scheduler = RoundRobin()
         
         # Migrate ready queue
         for pcb in old_ready_queue:
@@ -562,6 +578,10 @@ class Kernel():
     @property
     def console_output(self):
         return self._console_output
+
+    @property
+    def system_logs(self):
+        return self._system_logs
 
     @property
     def ioDeviceController(self):
@@ -606,6 +626,12 @@ class Kernel():
     def idle_count(self, value):
         self._idle_count = value
 
+
+    def run_batch(self, batch):
+        log.logger.info("\n Executing batch: {name}".format(name=batch.name))
+        for item in batch.programs:
+            target_tick = HARDWARE.clock.currentTick + item['tick']
+            self._pending_runs.append({'target_tick': target_tick, 'program': item['program'], 'priority': item['priority']})
 
     def run(self, program, priority): # Emulates a "system call" for programs execution
         log.logger.info("\n Executing program: {name}".format(name=program.name))

@@ -11,7 +11,7 @@ import gui_server
 ##
 if __name__ == '__main__':
     log.setupLogger()
-    log.logger.info('Starting emulator')
+    log.logger.info('Starting G01-DOS')
 
     ## setup our hardware and set memory size to 25 "cells"
     HARDWARE.setup(25)
@@ -34,7 +34,7 @@ if __name__ == '__main__':
 
     # Register programs for console use
 
-    kernel.shell.register_program(prg1)
+    kernel.shell.register_program(prg1) # Renombrar a disk.write()
     kernel.shell.register_program(prg2)
     kernel.shell.register_program(prg3)
 
@@ -42,6 +42,12 @@ if __name__ == '__main__':
     kernel.run(prg1, 3)
     kernel.run(prg2, 2)
     kernel.run(prg3, 1)
+
+    batch1 = Batch("practica3")
+    batch1.add_program(prg1, 0, 1)
+    batch1.add_program(prg2, 0, 2)
+    batch1.add_program(prg3, 0, 3)
+    kernel.shell.register_batch(batch1)
 
 
 

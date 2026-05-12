@@ -12,58 +12,78 @@ _kernel: Any = None
 
 
 
+class ThreadedTCPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
 class GUIHandler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         current_dir = os.path.dirname(os.path.abspath(__file__)) if __file__ else "."
         super().__init__(*args, directory=os.path.join(current_dir, 'gui'), **kwargs)
 
+    def log_message(self, format, *args):
+        pass
+
     def do_GET(self):
-        if self.path == '/api/state':
-            self.send_response(200)
-            self.send_header('Content-type', 'application/json')
-            self.end_headers()
-            
-            state = self.get_system_state()
-            self.wfile.write(json.dumps(state).encode('utf-8'))
-        else:
-            super().do_GET()
+        try:
+            if self.path == '/api/state':
+                state = self.get_system_state()
+                response_data = json.dumps(state).encode('utf-8')
+                
+                self.send_response(200)
+                self.send_header('Content-type', 'application/json')
+                self.send_header('Content-Length', len(response_data))
+                self.end_headers()
+                
+                self.wfile.write(response_data)
+            else:
+                super().do_GET()
+        except Exception as e:
+            print(f"Error handling GET {self.path}: {str(e)}")
+            try:
+                self.send_error(500, str(e))
+            except:
+                pass
 
     def do_POST(self):
-        if self.path == '/api/clock/pause':
-            if _kernel:
-                _kernel.simulation.pause()
-            self.send_response(204)
-            self.end_headers()
-        elif self.path == '/api/clock/resume':
-            if _kernel:
-                _kernel.simulation.unpause()
-            self.send_response(204)
-            self.end_headers()
-        elif self.path == '/api/clock/step':
-            if _kernel:
-                _kernel.simulation.step()
-            self.send_response(204)
-            self.end_headers()
-        elif self.path == '/api/console/command':
-            content_length = int(self.headers['Content-Length'])
-            post_data = self.rfile.read(content_length)
-            data = json.loads(post_data)
-            command = data.get('command', '')
-            if _kernel:
-                _kernel.shell.execute(command)
-            self.send_response(204)
-            self.end_headers()
-        elif self.path == '/api/kernel/scheduler':
-            content_length = int(self.headers['Content-Length'])
-            post_data = self.rfile.read(content_length)
-            data = json.loads(post_data)
-            scheduler_type = data.get('type', '')
-            if _kernel:
-                _kernel.change_scheduler(scheduler_type)
-            self.send_response(204)
-            self.end_headers()
-        else:
-            self.send_error(404)
+        try:
+            if self.path == '/api/clock/pause':
+                if _kernel and hasattr(_kernel, 'simulation'):
+                    _kernel.simulation.pause()
+                self.send_response(204)
+                self.end_headers()
+            elif self.path == '/api/clock/resume':
+                if _kernel and hasattr(_kernel, 'simulation'):
+                    _kernel.simulation.unpause()
+                self.send_response(204)
+                self.end_headers()
+            elif self.path == '/api/clock/step':
+                if _kernel and hasattr(_kernel, 'simulation'):
+                    _kernel.simulation.step()
+                self.send_response(204)
+                self.end_headers()
+            elif self.path == '/api/console/command':
+                content_length = int(self.headers['Content-Length'])
+                post_data = self.rfile.read(content_length)
+                data = json.loads(post_data)
+                command = data.get('command', '')
+                if _kernel and hasattr(_kernel, 'shell'):
+                    _kernel.shell.execute(command)
+                self.send_response(204)
+                self.end_headers()
+            elif self.path == '/api/kernel/scheduler':
+                content_length = int(self.headers['Content-Length'])
+                post_data = self.rfile.read(content_length)
+                data = json.loads(post_data)
+                scheduler_type = data.get('type', '')
+                if _kernel and hasattr(_kernel, 'change_scheduler'):
+                    _kernel.change_scheduler(scheduler_type)
+                self.send_response(204)
+                self.end_headers()
+            else:
+                self.send_error(404)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
 
     def get_system_state(self):
         # Serializa el hardware
@@ -82,6 +102,10 @@ class GUIHandler(http.server.SimpleHTTPRequestHandler):
             
         tick = getattr(HARDWARE.clock, 'currentTick', 0)
         
+        mmu_base = 0
+        if hasattr(HARDWARE, 'mmu'):
+            mmu_base = getattr(HARDWARE.mmu, 'baseDir', 0)
+
         # Serializa el kernel
         running_pcb = None
         ready_queue = []
@@ -90,26 +114,38 @@ class GUIHandler(http.server.SimpleHTTPRequestHandler):
         
         scheduler_type = "Unknown"
         clock_paused = False
+        memory_map = {}
+        cpu_pid = -1
+        kernel_version = 1
+        input_mode = False
+        current_file = ""
         
         if _kernel:
-            clock_paused = getattr(_kernel.simulation, 'clock_paused', False)
-            if hasattr(_kernel, 'scheduler'):
-                scheduler_type = type(_kernel.scheduler).__name__
+            kernel_version = getattr(_kernel, 'version', 1)
+            if hasattr(_kernel, 'shell'):
+                input_mode = getattr(_kernel.shell, '_input_mode', False)
+                current_file = getattr(_kernel.shell, '_current_file', "")
+
+            if hasattr(_kernel, 'simulation'):
+                clock_paused = getattr(_kernel.simulation, 'clock_paused', False)
                 
+            if hasattr(_kernel, 'scheduler') and _kernel.scheduler:
+                scheduler_type = type(_kernel.scheduler).__name__
+                if hasattr(_kernel.scheduler, 'ready_queue_for_frontend'):
+                    ready_queue = [self.serialize_pcb(pcb) for pcb in _kernel.scheduler.ready_queue_for_frontend()]
+                elif hasattr(_kernel.scheduler, '_ready_queue'):
+                    ready_queue = [self.serialize_pcb(pcb) for pcb in _kernel.scheduler._ready_queue]
+            
             if hasattr(_kernel, 'running_pcb') and _kernel.running_pcb:
                 running_pcb = self.serialize_pcb(_kernel.running_pcb)
-            
-            if hasattr(_kernel, 'scheduler') and hasattr(_kernel.scheduler, '_ready_queue'):
-                ready_queue = [self.serialize_pcb(pcb) for pcb in _kernel.scheduler._ready_queue]
+                cpu_pid = _kernel.running_pcb.pid
             
             if hasattr(_kernel, 'ioDeviceController'):
-                # Incluimos el PCB que está usando el dispositivo actualmente
-                if _kernel.ioDeviceController._currentPCB:
+                if hasattr(_kernel.ioDeviceController, '_currentPCB') and _kernel.ioDeviceController._currentPCB:
                     waiting_queue.append({
                         "pcb": self.serialize_pcb(_kernel.ioDeviceController._currentPCB),
                         "instruction": "IO (In Device)"
                     })
-                # Incluimos los que están esperando en la cola
                 if hasattr(_kernel.ioDeviceController, '_waiting_queue'):
                     for pair in _kernel.ioDeviceController._waiting_queue:
                         waiting_queue.append({
@@ -119,22 +155,27 @@ class GUIHandler(http.server.SimpleHTTPRequestHandler):
                 
             if hasattr(_kernel, 'pcb_table') and hasattr(_kernel.pcb_table, '_pcbs'):
                 pcb_table = [self.serialize_pcb(pcb) for pid, pcb in _kernel.pcb_table._pcbs.items()]
+                
+            if hasattr(_kernel, 'loader') and hasattr(_kernel.loader, '_memory_map'):
+                memory_map = getattr(_kernel.loader, '_memory_map', {})
             
             gantt_history = getattr(_kernel, 'gantt_history', [])
             console_output = getattr(_kernel, 'console_output', [])
+            system_logs = getattr(_kernel, 'system_logs', [])
             
         return {
             "hardware": {
                 "cpu_pc": cpu_pc,
                 "physical_pc": physical_pc,
                 "memory": memory_cells,
-                "memory_map": getattr(_kernel.loader, '_memory_map', {}),
+                "memory_map": memory_map,
+                "mmu_base": mmu_base,
                 "device": {
                     "id": device_id,
                     "idle": device_idle
                 },
                 "cpu": {
-                    "pid": (_kernel.running_pcb.pid if (_kernel and _kernel.running_pcb) else -1)
+                    "pid": cpu_pid
                 },
                 "tick": tick
             },
@@ -145,7 +186,11 @@ class GUIHandler(http.server.SimpleHTTPRequestHandler):
                 "pcb_table": pcb_table,
                 "scheduler_type": scheduler_type,
                 "clock_paused": clock_paused,
-                "console_output": console_output
+                "console_output": console_output,
+                "system_logs": system_logs,
+                "version": kernel_version,
+                "input_mode": input_mode,
+                "current_file": current_file
             },
             "gantt_history": gantt_history
         }
@@ -163,12 +208,11 @@ def start_server(kernel, port=8000):
     global _kernel
     _kernel = kernel
     
-    socketserver.TCPServer.allow_reuse_address = True
     handler = GUIHandler
-    httpd = socketserver.TCPServer(("", port), handler)
+    httpd = ThreadedTCPServer(("", port), handler)
     print(f"Servidor corriendo en http://localhost:{port}")
     
-    webbrowser.open(f"http://localhost:{port}")
+    # webbrowser.open(f"http://localhost:{port}")
     
     httpd.serve_forever()
 
