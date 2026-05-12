@@ -209,6 +209,10 @@ class IoDeviceController():
     def waiting_queue(self):
         return self._waiting_queue
 
+    @property
+    def currentPCB(self):
+        return self._currentPCB
+
 
 ## emulates the  Interruptions Handlers
 class AbstractInterruptionHandler():
@@ -380,15 +384,14 @@ class RoundRobin(FCFSScheduler):
 
     @override
     def mustExpropiate(self, PCBInCpu, PCBToAdd):
-        return True and HARDWARE.clock.currentTick != 0
+        #Queremos evitar el caso de que un proceso recién cargado o uno que vuelve del IOdevice expropie
+        return PCBToAdd.state != StatePCB.NEW and PCBToAdd.state != StatePCB.WAITING
 
     @override
     def timeout(self):
-        HARDWARE.timer.reset()
-
-        next_pcb = self.getNext()
-
-        self._kernel.add_to_running_if_idle(next_pcb)
+        if (not self.is_empty_ready_queue()):
+            next_pcb = self.getNext()
+            self._kernel.add_to_running_if_idle(next_pcb)
 
 
 class NonPreemptivePriorityScheduler(AbastractScheduler):
@@ -396,7 +399,7 @@ class NonPreemptivePriorityScheduler(AbastractScheduler):
     def __init__(self, kernel):
         super().__init__(kernel)
 
-        HARDWARE.timer.quantum = 1 #cada cuántos ticks se va a realizar el chequeo de aging
+        HARDWARE.timer.quantum = 0 #queremos que se realice en todos los ticks el chequeo de aging
 
         self._ready_queues = dict()
         self._ready_queues[0] = []
@@ -635,6 +638,7 @@ class Kernel():
             self._scheduler.add(pcb_to_add)
 
     def context_switch(self, pcb_to_add):
+        HARDWARE.timer.reset()
         self.dispatcher.load(pcb_to_add)
         pcb_to_add.state = StatePCB.RUNNING
         self.running_pcb = pcb_to_add
