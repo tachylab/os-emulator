@@ -254,6 +254,7 @@ class Kernel():
         self._dispatcher = Dispatcher()
         self._ready_queue = []
         self._running_pcb = None
+        self.version = 2
 
     @property
     def ioDeviceController(self):

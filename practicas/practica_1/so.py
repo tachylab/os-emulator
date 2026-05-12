@@ -78,6 +78,7 @@ class Kernel():
         killHandler = KillInterruptionHandler(self)
         HARDWARE.interruptVector.register(KILL_INTERRUPTION_TYPE, killHandler)
         self._programs = []
+        self.version = 1
 
     def load_program(self, program):
         # loads the program in main memory

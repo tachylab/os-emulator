@@ -547,6 +547,7 @@ class Kernel():
         self._console_output = []
         self._system_logs = []
         self._pending_runs = []
+        self.version = 3
         HARDWARE.cpu.enable_stats = True
 
         self.simulation = SimulationControls(self)

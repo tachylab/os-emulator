@@ -30,17 +30,17 @@ class GUIHandler(http.server.SimpleHTTPRequestHandler):
 
     def do_POST(self):
         if self.path == '/api/clock/pause':
-            if _kernel:
+            if _kernel and hasattr(_kernel, 'simulation'):
                 _kernel.simulation.pause()
             self.send_response(204)
             self.end_headers()
         elif self.path == '/api/clock/resume':
-            if _kernel:
+            if _kernel and hasattr(_kernel, 'simulation'):
                 _kernel.simulation.unpause()
             self.send_response(204)
             self.end_headers()
         elif self.path == '/api/clock/step':
-            if _kernel:
+            if _kernel and hasattr(_kernel, 'simulation'):
                 _kernel.simulation.step()
             self.send_response(204)
             self.end_headers()
@@ -49,7 +49,7 @@ class GUIHandler(http.server.SimpleHTTPRequestHandler):
             post_data = self.rfile.read(content_length)
             data = json.loads(post_data)
             command = data.get('command', '')
-            if _kernel:
+            if _kernel and hasattr(_kernel, 'shell'):
                 _kernel.shell.execute(command)
             self.send_response(204)
             self.end_headers()
@@ -58,7 +58,7 @@ class GUIHandler(http.server.SimpleHTTPRequestHandler):
             post_data = self.rfile.read(content_length)
             data = json.loads(post_data)
             scheduler_type = data.get('type', '')
-            if _kernel:
+            if _kernel and hasattr(_kernel, 'change_scheduler'):
                 _kernel.change_scheduler(scheduler_type)
             self.send_response(204)
             self.end_headers()
@@ -90,26 +90,38 @@ class GUIHandler(http.server.SimpleHTTPRequestHandler):
         
         scheduler_type = "Unknown"
         clock_paused = False
+        memory_map = {}
+        cpu_pid = -1
+        kernel_version = 1
         
         if _kernel:
-            clock_paused = getattr(_kernel.simulation, 'clock_paused', False)
+            kernel_version = getattr(_kernel, 'version', 1)
+            if hasattr(_kernel, 'simulation'):
+                clock_paused = getattr(_kernel.simulation, 'clock_paused', False)
+                
             if hasattr(_kernel, 'scheduler'):
                 scheduler_type = type(_kernel.scheduler).__name__
+                if hasattr(_kernel.scheduler, '_ready_queue'):
+                    ready_queue = [self.serialize_pcb(pcb) for pcb in _kernel.scheduler._ready_queue]
+            elif hasattr(_kernel, '_ready_queue'):
+                ready_queue = [self.serialize_pcb(pcb) for pcb in _kernel._ready_queue]
+            elif hasattr(_kernel, '_programs') and len(_kernel._programs) > 0:
+                for i in range(1, len(_kernel._programs)):
+                    ready_queue.append({"pid": f"Prg{i}", "base_dir": 0, "pc": 0, "state": "READY"})
                 
             if hasattr(_kernel, 'running_pcb') and _kernel.running_pcb:
                 running_pcb = self.serialize_pcb(_kernel.running_pcb)
-            
-            if hasattr(_kernel, 'scheduler') and hasattr(_kernel.scheduler, '_ready_queue'):
-                ready_queue = [self.serialize_pcb(pcb) for pcb in _kernel.scheduler._ready_queue]
+                cpu_pid = _kernel.running_pcb.pid
+            elif hasattr(_kernel, '_programs') and len(_kernel._programs) > 0 and cpu_pc > -1:
+                cpu_pid = "Prg0"
+                running_pcb = {"pid": cpu_pid, "base_dir": 0, "pc": cpu_pc, "state": "RUNNING"}
             
             if hasattr(_kernel, 'ioDeviceController'):
-                # Incluimos el PCB que está usando el dispositivo actualmente
-                if _kernel.ioDeviceController._currentPCB:
+                if hasattr(_kernel.ioDeviceController, '_currentPCB') and _kernel.ioDeviceController._currentPCB:
                     waiting_queue.append({
                         "pcb": self.serialize_pcb(_kernel.ioDeviceController._currentPCB),
                         "instruction": "IO (In Device)"
                     })
-                # Incluimos los que están esperando en la cola
                 if hasattr(_kernel.ioDeviceController, '_waiting_queue'):
                     for pair in _kernel.ioDeviceController._waiting_queue:
                         waiting_queue.append({
@@ -119,6 +131,12 @@ class GUIHandler(http.server.SimpleHTTPRequestHandler):
                 
             if hasattr(_kernel, 'pcb_table') and hasattr(_kernel.pcb_table, '_pcbs'):
                 pcb_table = [self.serialize_pcb(pcb) for pid, pcb in _kernel.pcb_table._pcbs.items()]
+            elif hasattr(_kernel, '_programs') and cpu_pc > -1:
+                if running_pcb: pcb_table.append(running_pcb)
+                for q in ready_queue: pcb_table.append(q)
+                
+            if hasattr(_kernel, 'loader') and hasattr(_kernel.loader, '_memory_map'):
+                memory_map = getattr(_kernel.loader, '_memory_map', {})
             
             gantt_history = getattr(_kernel, 'gantt_history', [])
             console_output = getattr(_kernel, 'console_output', [])
@@ -129,13 +147,13 @@ class GUIHandler(http.server.SimpleHTTPRequestHandler):
                 "cpu_pc": cpu_pc,
                 "physical_pc": physical_pc,
                 "memory": memory_cells,
-                "memory_map": getattr(_kernel.loader, '_memory_map', {}),
+                "memory_map": memory_map,
                 "device": {
                     "id": device_id,
                     "idle": device_idle
                 },
                 "cpu": {
-                    "pid": (_kernel.running_pcb.pid if (_kernel and _kernel.running_pcb) else -1)
+                    "pid": cpu_pid
                 },
                 "tick": tick
             },
@@ -147,7 +165,8 @@ class GUIHandler(http.server.SimpleHTTPRequestHandler):
                 "scheduler_type": scheduler_type,
                 "clock_paused": clock_paused,
                 "console_output": console_output,
-                "system_logs": system_logs
+                "system_logs": system_logs,
+                "version": kernel_version
             },
             "gantt_history": gantt_history
         }

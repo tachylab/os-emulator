@@ -14,7 +14,51 @@ async function fetchState() {
 let currentGanttHistory = [];
 let isClockPaused = false;
 
+function applyVersionConstraints(version) {
+    const constraints = [
+        { id: 'pcb-table-card', min: 2 },
+        { id: 'waiting-queue-wrapper', min: 2 },
+        { id: 'device-card', min: 2 },
+        { id: 'stats-card', min: 3 },
+        { id: 'console-col', min: 3 },
+        { id: 'gantt-card', min: 3 },
+        { id: 'scheduler-selector', min: 3, isControl: true },
+        { id: 'play-pause-btn', min: 3, isControl: true },
+        { id: 'step-btn', min: 3, isControl: true }
+    ];
+    
+    constraints.forEach(c => {
+        const el = document.getElementById(c.id);
+        if (!el) return;
+        
+        if (version < c.min) {
+            if (c.isControl) {
+                el.disabled = true;
+                el.title = `Requires Kernel v${c.min}+`;
+                el.style.opacity = '0.3';
+            } else {
+                if (!el.querySelector('.version-overlay')) {
+                    const overlay = document.createElement('div');
+                    overlay.className = 'version-overlay';
+                    overlay.innerHTML = `Requires Kernel v${c.min}+`;
+                    el.appendChild(overlay);
+                }
+            }
+        } else {
+            if (c.isControl) {
+                if (el.title.startsWith('Requires')) el.title = '';
+            } else {
+                const overlay = el.querySelector('.version-overlay');
+                if (overlay) overlay.remove();
+            }
+        }
+    });
+}
+
 function updateDashboard(state) {
+    if (state.kernel && state.kernel.version) {
+        applyVersionConstraints(state.kernel.version);
+    }
     document.getElementById('tick-counter').textContent = state.hardware.tick;
     if (state.kernel && state.kernel.scheduler_type) {
         const type = state.kernel.scheduler_type;
