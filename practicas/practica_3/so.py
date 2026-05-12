@@ -217,6 +217,10 @@ class IoDeviceController():
     def waiting_queue(self):
         return self._waiting_queue
 
+    @property
+    def currentPCB(self):
+        return self._currentPCB
+
 
 ## emulates the  Interruptions Handlers
 class AbstractInterruptionHandler():
@@ -330,8 +334,8 @@ class StatInterruptionHandler(AbstractInterruptionHandler):
 #Esto realmente funciona más como una interfaz
 class AbastractScheduler(ABC):
 
-    def __init__(self):
-        pass
+    def __init__(self, kernel):
+        self._kernel = kernel
 
     @abstractmethod
     def add(self, pcb):
@@ -358,7 +362,8 @@ class AbastractScheduler(ABC):
 
 class FCFSScheduler(AbastractScheduler):
 
-    def __init__(self):
+    def __init__(self, kernel):
+        super().__init__(kernel)
         self._ready_queue = []
 
     @override
@@ -381,35 +386,31 @@ class FCFSScheduler(AbastractScheduler):
     def ready_queue_for_frontend(self):
         return self._ready_queue
 
-#Round-robin podría heredar de FCFSScheduler
-#Para round-robin también tenemos que definirle la _ready_queue
-#Y tmb hay que redefinirle el method timeout
-
 class RoundRobin(FCFSScheduler):
 
-    def __init__(self):
-        super().__init__()
+    def __init__(self, kernel):
+        super().__init__(kernel)
         HARDWARE.timer.quantum = 3 #cada cuántos ticks se va a switchear el proceso en running
 
     @override
     def mustExpropiate(self, PCBInCpu, PCBToAdd):
-        return True
+        #Queremos evitar el caso de que un proceso recién cargado o uno que vuelve del IOdevice expropie
+        #La otra opción es usar un timeoutEnabled que se activa solo en el handler de timeout, y, tras la operación, se desactiva.
+        return PCBToAdd.state != StatePCB.NEW and PCBToAdd.state != StatePCB.WAITING
 
     @override
     def timeout(self):
-        next_pcb = self.getNext()
-
-        #scheduler.changeTimeout(True)
-
-        self.kernel.add_to_running_if_idle(next_pcb)
-
-        #scheduler.changeTimeout(False)
+        if (not self.is_empty_ready_queue()):
+            next_pcb = self.getNext()
+            self._kernel.add_to_running_if_idle(next_pcb)
 
 
 class NonPreemptivePriorityScheduler(AbastractScheduler):
 
-    def __init__(self):
-        HARDWARE.timer.quantum = 1 #cada cuántos ticks se va a realizar el chequeo de aging
+    def __init__(self, kernel):
+        super().__init__(kernel)
+
+        HARDWARE.timer.quantum = 0 #queremos que se realice en todos los ticks el chequeo de aging
 
         self._ready_queues = dict()
         self._ready_queues[0] = []
@@ -489,7 +490,6 @@ class NonPreemptivePriorityScheduler(AbastractScheduler):
 
             #borramos a los elementos a envejecer de su vieja RQ y los agregamos a su nueva RQ
             while (len(a_eliminar) != 0):
-                print(len(a_eliminar))
                 pcb = a_eliminar.pop(0)
                 self._ready_queues[num_rq].remove(pcb)
                 self._ready_queues[num_rq - 1].append(pcb)
@@ -540,7 +540,7 @@ class Kernel():
         self._loader = Loader()
         self._pcb_table = PCBTable()
         self._dispatcher = Dispatcher()
-        self._scheduler = PreemptivePriorityScheduler()
+        self._scheduler = RoundRobin(self)
         self.running_pcb = None
         self._gantt_history = []
         self._idle_count = 0
@@ -651,16 +651,17 @@ class Kernel():
 
     def add_if_can_expropiate(self, pcb_to_add):
         old_pcb = self.running_pcb
-        if self._scheduler.mustExpropiate(old_pcb, pcb_to_add):
+        if self._scheduler.mustExpropiate(old_pcb, pcb_to_add): #si se puede expropiar tiempo de cpu, se expropia
             self.dispatcher.save(old_pcb)
             old_pcb.state = StatePCB.READY 
             self.context_switch(pcb_to_add)
             self._scheduler.add(old_pcb)
-        else:
+        else: #si no, entonces se carga el pcb en la ready queue
             pcb_to_add.state = StatePCB.READY
             self._scheduler.add(pcb_to_add)
 
     def context_switch(self, pcb_to_add):
+        HARDWARE.timer.reset()
         self.dispatcher.load(pcb_to_add)
         pcb_to_add.state = StatePCB.RUNNING
         self.running_pcb = pcb_to_add
