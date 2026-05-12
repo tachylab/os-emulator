@@ -56,7 +56,10 @@ function updateDashboard(state) {
     updateClockUI(isClockPaused);
 
     if (state.kernel.console_output) {
-        updateConsole(state.kernel.console_output);
+        updateConsoleOutput('console-output', state.kernel.console_output);
+    }
+    if (state.kernel.system_logs) {
+        updateConsoleOutput('logs-output', state.kernel.system_logs);
     }
 
     const cpuIsIdle = !state.hardware.cpu || state.hardware.cpu.pid === -1;
@@ -71,24 +74,34 @@ function updateDashboard(state) {
     }
 }
 
-let currentConsoleLines = [];
-function updateConsole(lines) {
+let terminalState = {
+    'console-output': [],
+    'logs-output': []
+};
+
+function updateConsoleOutput(elementId, lines) {
     if (!lines) return;
 
+    let currentLinesRef = terminalState[elementId];
+    if (!currentLinesRef) {
+        currentLinesRef = [];
+        terminalState[elementId] = currentLinesRef;
+    }
+
     if (lines.length === 0) {
-        if (currentConsoleLines.length > 0) {
-            document.getElementById('console-output').innerHTML = '';
-            currentConsoleLines = [];
+        if (currentLinesRef.length > 0) {
+            document.getElementById(elementId).innerHTML = '';
+            terminalState[elementId] = [];
         }
         return;
     }
 
     let changed = false;
-    if (lines.length !== currentConsoleLines.length) {
+    if (lines.length !== currentLinesRef.length) {
         changed = true;
     } else {
         for (let i = 0; i < lines.length; i++) {
-            if (lines[i] !== currentConsoleLines[i]) {
+            if (lines[i] !== currentLinesRef[i]) {
                 changed = true;
                 break;
             }
@@ -96,9 +109,10 @@ function updateConsole(lines) {
     }
 
     if (!changed) return;
-    currentConsoleLines = [...lines];
+    terminalState[elementId] = [...lines];
 
-    const consoleEl = document.getElementById('console-output');
+    const consoleEl = document.getElementById(elementId);
+    if (!consoleEl) return;
 
     const isScrolledToBottom = consoleEl.scrollHeight - consoleEl.scrollTop <= consoleEl.clientHeight + 20;
     const currentScrollTop = consoleEl.scrollTop;
@@ -526,6 +540,27 @@ document.getElementById('scheduler-selector').addEventListener('change', async (
     } catch (err) {
         console.error('Error changing scheduler:', err);
     }
+});
+
+document.querySelectorAll('.console-tab').forEach(tab => {
+    tab.addEventListener('click', (e) => {
+        document.querySelectorAll('.console-tab').forEach(t => t.classList.remove('active'));
+        document.querySelectorAll('.console-pane').forEach(p => {
+            p.style.display = 'none';
+            p.classList.remove('active');
+        });
+
+        const targetId = e.target.getAttribute('data-target');
+        e.target.classList.add('active');
+        const pane = document.getElementById(targetId);
+        if (pane) {
+            pane.style.display = 'flex';
+            pane.classList.add('active');
+
+            const output = pane.querySelector('.console-output');
+            if (output) output.scrollTop = output.scrollHeight;
+        }
+    });
 });
 
 // Init

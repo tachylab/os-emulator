@@ -545,6 +545,7 @@ class Kernel():
         self._gantt_history = []
         self._idle_count = 0
         self._console_output = []
+        self._system_logs = []
         self._pending_runs = []
         HARDWARE.cpu.enable_stats = True
 
@@ -576,6 +577,10 @@ class Kernel():
     @property
     def console_output(self):
         return self._console_output
+
+    @property
+    def system_logs(self):
+        return self._system_logs
 
     @property
     def ioDeviceController(self):

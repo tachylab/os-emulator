@@ -34,7 +34,7 @@ if __name__ == '__main__':
 
     # Register programs for console use
 
-    kernel.shell.register_program(prg1)
+    kernel.shell.register_program(prg1) # Renombrar a disk.write()
     kernel.shell.register_program(prg2)
     kernel.shell.register_program(prg3)
 

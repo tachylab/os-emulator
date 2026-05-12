@@ -141,12 +141,23 @@
             </div>
 
             <div class="dashboard-col" id="console-col">
-                <h2 class="zone-title">Console</h2>
+                <div class="zone-header">
+                    <h2 class="zone-title" style="margin-bottom: 0;">Console & Logs</h2>
+                    <div class="console-tabs">
+                        <button class="console-tab active" data-target="console-view">Console</button>
+                        <button class="console-tab" data-target="logs-view">Logs</button>
+                    </div>
+                </div>
                 <section class="card console-card">
-                    <div id="console-output" class="console-output"></div>
-                    <div class="console-input-wrapper">
-                        <span class="prompt">grupo01@os:~$</span>
-                        <input type="text" id="console-input" placeholder="Type command..." autocomplete="off">
+                    <div id="console-view" class="console-pane active">
+                        <div id="console-output" class="console-output"></div>
+                        <div class="console-input-wrapper">
+                            <span class="prompt">grupo01@os:~$</span>
+                            <input type="text" id="console-input" placeholder="Type command..." autocomplete="off">
+                        </div>
+                    </div>
+                    <div id="logs-view" class="console-pane" style="display: none;">
+                        <div id="logs-output" class="console-output"></div>
                     </div>
                 </section>
             </div>

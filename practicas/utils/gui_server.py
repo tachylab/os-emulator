@@ -122,6 +122,7 @@ class GUIHandler(http.server.SimpleHTTPRequestHandler):
             
             gantt_history = getattr(_kernel, 'gantt_history', [])
             console_output = getattr(_kernel, 'console_output', [])
+            system_logs = getattr(_kernel, 'system_logs', [])
             
         return {
             "hardware": {
@@ -145,7 +146,8 @@ class GUIHandler(http.server.SimpleHTTPRequestHandler):
                 "pcb_table": pcb_table,
                 "scheduler_type": scheduler_type,
                 "clock_paused": clock_paused,
-                "console_output": console_output
+                "console_output": console_output,
+                "system_logs": system_logs
             },
             "gantt_history": gantt_history
         }
