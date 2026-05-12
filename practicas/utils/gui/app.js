@@ -26,11 +26,11 @@ function applyVersionConstraints(version) {
         { id: 'play-pause-btn', min: 3, isControl: true },
         { id: 'step-btn', min: 3, isControl: true }
     ];
-    
+
     constraints.forEach(c => {
         const el = document.getElementById(c.id);
         if (!el) return;
-        
+
         if (version < c.min) {
             if (c.isControl) {
                 el.disabled = true;
@@ -197,35 +197,69 @@ function renderMemory(memoryArray, currentPc, memoryMap) {
     const grid = document.getElementById('memory-grid');
     grid.innerHTML = '';
 
-    memoryArray.forEach((val, index) => {
-        const cell = document.createElement('div');
-        cell.className = 'memory-cell';
+    if (!memoryArray || memoryArray.length === 0) return;
 
-        if (index === currentPc) {
-            cell.classList.add('active');
+    const blocks = [];
+    let currentStart = 0;
+    let currentOwner = memoryMap[0];
+
+    for (let i = 1; i <= memoryArray.length; i++) {
+        const owner = i < memoryArray.length ? memoryMap[i] : undefined;
+        if (i === memoryArray.length || owner !== currentOwner) {
+            blocks.push({
+                start: currentStart,
+                end: i,
+                owner: currentOwner,
+                size: i - currentStart,
+                hasPc: (currentPc >= currentStart && currentPc < i)
+            });
+            currentStart = i;
+            currentOwner = owner;
+        }
+    }
+
+    blocks.forEach((b, index) => {
+        const blockEl = document.createElement('div');
+        blockEl.className = 'memory-block';
+        if (b.owner === undefined || b.owner === null) blockEl.classList.add('free');
+        if (b.hasPc) blockEl.classList.add('active');
+
+        const baseHeight = 40;
+        const extraHeight = Math.min(b.size * 10, 200);
+        blockEl.style.height = `${baseHeight + extraHeight}px`;
+
+        const label = document.createElement('div');
+        label.className = 'block-label';
+
+        if (b.owner !== undefined && b.owner !== null) {
+            label.innerHTML = `<strong>PROCESS ${b.owner}</strong><br><small>${b.size} Cells</small>`;
+            label.style.color = getColorForPid(b.owner);
+        } else {
+            label.innerHTML = `<span class="free-text">${b.size} Cells Free</span>`;
         }
 
-        const pid = memoryMap[index];
-        if (pid !== undefined) {
-            cell.classList.add('has-data');
-            const tag = document.createElement('span');
-            tag.className = 'pid-tag';
-            tag.textContent = `P${pid}`;
-            tag.style.color = getColorForPid(pid);
-            cell.appendChild(tag);
+        const addrStart = document.createElement('span');
+        addrStart.className = 'block-addr start';
+        addrStart.textContent = `${b.start}`;
+
+        blockEl.appendChild(addrStart);
+        blockEl.appendChild(label);
+
+        if (b.hasPc) {
+            const pcMarker = document.createElement('div');
+            pcMarker.className = 'pc-marker';
+            pcMarker.textContent = '➤ PC';
+            blockEl.appendChild(pcMarker);
         }
 
-        const addr = document.createElement('span');
-        addr.className = 'addr';
-        addr.textContent = index.toString().padStart(2, '0');
+        if (index === blocks.length - 1) {
+            const addrEnd = document.createElement('span');
+            addrEnd.className = 'block-addr end';
+            addrEnd.textContent = `${b.end}`;
+            blockEl.appendChild(addrEnd);
+        }
 
-        const data = document.createElement('span');
-        data.className = 'data';
-        data.textContent = (val !== undefined && val !== null && val !== '') ? val : '··';
-
-        cell.appendChild(addr);
-        cell.appendChild(data);
-        grid.appendChild(cell);
+        grid.appendChild(blockEl);
     });
 }
 
@@ -462,7 +496,7 @@ document.getElementById('export-gantt-btn').addEventListener('click', () => {
 
     const sortedPids = Array.from(pidsSet).sort((a, b) => parseInt(a) - parseInt(b));
 
-    txt += "Proceso".padEnd(10) + "|";
+    txt += "Process".padEnd(10) + "|";
     currentGanttHistory.forEach(entry => {
         txt += ` ${entry.tick.toString().padStart(5)} |`;
     });

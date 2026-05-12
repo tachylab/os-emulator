@@ -12,58 +12,71 @@ _kernel: Any = None
 
 
 
+class ThreadedTCPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
 class GUIHandler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         current_dir = os.path.dirname(os.path.abspath(__file__)) if __file__ else "."
         super().__init__(*args, directory=os.path.join(current_dir, 'gui'), **kwargs)
 
+    def log_message(self, format, *args):
+        pass
+
     def do_GET(self):
-        if self.path == '/api/state':
-            self.send_response(200)
-            self.send_header('Content-type', 'application/json')
-            self.end_headers()
-            
-            state = self.get_system_state()
-            self.wfile.write(json.dumps(state).encode('utf-8'))
-        else:
-            super().do_GET()
+        try:
+            if self.path == '/api/state':
+                self.send_response(200)
+                self.send_header('Content-type', 'application/json')
+                self.end_headers()
+                
+                state = self.get_system_state()
+                self.wfile.write(json.dumps(state).encode('utf-8'))
+            else:
+                super().do_GET()
+        except (BrokenPipeError, ConnectionResetError):
+            pass
 
     def do_POST(self):
-        if self.path == '/api/clock/pause':
-            if _kernel and hasattr(_kernel, 'simulation'):
-                _kernel.simulation.pause()
-            self.send_response(204)
-            self.end_headers()
-        elif self.path == '/api/clock/resume':
-            if _kernel and hasattr(_kernel, 'simulation'):
-                _kernel.simulation.unpause()
-            self.send_response(204)
-            self.end_headers()
-        elif self.path == '/api/clock/step':
-            if _kernel and hasattr(_kernel, 'simulation'):
-                _kernel.simulation.step()
-            self.send_response(204)
-            self.end_headers()
-        elif self.path == '/api/console/command':
-            content_length = int(self.headers['Content-Length'])
-            post_data = self.rfile.read(content_length)
-            data = json.loads(post_data)
-            command = data.get('command', '')
-            if _kernel and hasattr(_kernel, 'shell'):
-                _kernel.shell.execute(command)
-            self.send_response(204)
-            self.end_headers()
-        elif self.path == '/api/kernel/scheduler':
-            content_length = int(self.headers['Content-Length'])
-            post_data = self.rfile.read(content_length)
-            data = json.loads(post_data)
-            scheduler_type = data.get('type', '')
-            if _kernel and hasattr(_kernel, 'change_scheduler'):
-                _kernel.change_scheduler(scheduler_type)
-            self.send_response(204)
-            self.end_headers()
-        else:
-            self.send_error(404)
+        try:
+            if self.path == '/api/clock/pause':
+                if _kernel and hasattr(_kernel, 'simulation'):
+                    _kernel.simulation.pause()
+                self.send_response(204)
+                self.end_headers()
+            elif self.path == '/api/clock/resume':
+                if _kernel and hasattr(_kernel, 'simulation'):
+                    _kernel.simulation.unpause()
+                self.send_response(204)
+                self.end_headers()
+            elif self.path == '/api/clock/step':
+                if _kernel and hasattr(_kernel, 'simulation'):
+                    _kernel.simulation.step()
+                self.send_response(204)
+                self.end_headers()
+            elif self.path == '/api/console/command':
+                content_length = int(self.headers['Content-Length'])
+                post_data = self.rfile.read(content_length)
+                data = json.loads(post_data)
+                command = data.get('command', '')
+                if _kernel and hasattr(_kernel, 'shell'):
+                    _kernel.shell.execute(command)
+                self.send_response(204)
+                self.end_headers()
+            elif self.path == '/api/kernel/scheduler':
+                content_length = int(self.headers['Content-Length'])
+                post_data = self.rfile.read(content_length)
+                data = json.loads(post_data)
+                scheduler_type = data.get('type', '')
+                if _kernel and hasattr(_kernel, 'change_scheduler'):
+                    _kernel.change_scheduler(scheduler_type)
+                self.send_response(204)
+                self.end_headers()
+            else:
+                self.send_error(404)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
 
     def get_system_state(self):
         # Serializa el hardware
@@ -99,22 +112,16 @@ class GUIHandler(http.server.SimpleHTTPRequestHandler):
             if hasattr(_kernel, 'simulation'):
                 clock_paused = getattr(_kernel.simulation, 'clock_paused', False)
                 
-            if hasattr(_kernel, 'scheduler'):
+            if hasattr(_kernel, 'scheduler') and _kernel.scheduler:
                 scheduler_type = type(_kernel.scheduler).__name__
-                if hasattr(_kernel.scheduler, '_ready_queue'):
+                if hasattr(_kernel.scheduler, 'ready_queue_for_frontend'):
+                    ready_queue = [self.serialize_pcb(pcb) for pcb in _kernel.scheduler.ready_queue_for_frontend()]
+                elif hasattr(_kernel.scheduler, '_ready_queue'):
                     ready_queue = [self.serialize_pcb(pcb) for pcb in _kernel.scheduler._ready_queue]
-            elif hasattr(_kernel, '_ready_queue'):
-                ready_queue = [self.serialize_pcb(pcb) for pcb in _kernel._ready_queue]
-            elif hasattr(_kernel, '_programs') and len(_kernel._programs) > 0:
-                for i in range(1, len(_kernel._programs)):
-                    ready_queue.append({"pid": f"Prg{i}", "base_dir": 0, "pc": 0, "state": "READY"})
-                
+            
             if hasattr(_kernel, 'running_pcb') and _kernel.running_pcb:
                 running_pcb = self.serialize_pcb(_kernel.running_pcb)
                 cpu_pid = _kernel.running_pcb.pid
-            elif hasattr(_kernel, '_programs') and len(_kernel._programs) > 0 and cpu_pc > -1:
-                cpu_pid = "Prg0"
-                running_pcb = {"pid": cpu_pid, "base_dir": 0, "pc": cpu_pc, "state": "RUNNING"}
             
             if hasattr(_kernel, 'ioDeviceController'):
                 if hasattr(_kernel.ioDeviceController, '_currentPCB') and _kernel.ioDeviceController._currentPCB:
@@ -131,9 +138,6 @@ class GUIHandler(http.server.SimpleHTTPRequestHandler):
                 
             if hasattr(_kernel, 'pcb_table') and hasattr(_kernel.pcb_table, '_pcbs'):
                 pcb_table = [self.serialize_pcb(pcb) for pid, pcb in _kernel.pcb_table._pcbs.items()]
-            elif hasattr(_kernel, '_programs') and cpu_pc > -1:
-                if running_pcb: pcb_table.append(running_pcb)
-                for q in ready_queue: pcb_table.append(q)
                 
             if hasattr(_kernel, 'loader') and hasattr(_kernel.loader, '_memory_map'):
                 memory_map = getattr(_kernel.loader, '_memory_map', {})
@@ -184,12 +188,11 @@ def start_server(kernel, port=8000):
     global _kernel
     _kernel = kernel
     
-    socketserver.TCPServer.allow_reuse_address = True
     handler = GUIHandler
-    httpd = socketserver.TCPServer(("", port), handler)
+    httpd = ThreadedTCPServer(("", port), handler)
     print(f"Servidor corriendo en http://localhost:{port}")
     
-    webbrowser.open(f"http://localhost:{port}")
+    # webbrowser.open(f"http://localhost:{port}")
     
     httpd.serve_forever()
 

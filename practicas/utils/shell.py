@@ -67,14 +67,32 @@ class Shell:
         elif cmd == "mem":
             try:
                 from hardware import HARDWARE
-                from tabulate import tabulate
-                table_data = []
-                for addr, content in enumerate(HARDWARE.memory._cells):
-                    pid = self.kernel.loader._memory_map.get(addr, "-")
-                    table_data.append((addr, content, pid))
+                memory_size = HARDWARE.memory.size
+                memory_map = self.kernel.loader._memory_map
                 
-                msg = tabulate(table_data, headers=["Addr", "Content", "PID"], tablefmt='psql')
-                self._print(msg)
+                blocks = []
+                if memory_size > 0:
+                    current_start = 0
+                    current_owner = memory_map.get(0, None)
+                    for addr in range(1, memory_size):
+                        owner = memory_map.get(addr, None)
+                        if owner != current_owner:
+                            blocks.append({'start': current_start, 'end': addr, 'owner': current_owner, 'size': addr - current_start})
+                            current_start = addr
+                            current_owner = owner
+                    blocks.append({'start': current_start, 'end': memory_size, 'owner': current_owner, 'size': memory_size - current_start})
+
+                width = 26
+                self._print(f"\n{'Addr':<6} Physical Memory Map")
+                self._print(f"{0:<6} ┌{'─' * width}┐")
+                for i, b in enumerate(blocks):
+                    owner_label = f"PID {b['owner']}" if b['owner'] is not None else f"FREE ({b['size']})"
+                    content = owner_label.center(width)
+                    self._print(f"{'':<6} │{content}│")
+                    if i < len(blocks) - 1:
+                        self._print(f"{b['end']:<6} ├{'─' * width}┤")
+                    else:
+                        self._print(f"{b['end']:<6} └{'─' * width}┘")
             except Exception as e:
                 self._print(f"Error displaying memory: {str(e)}")
         elif cmd == "scheduler":

@@ -264,54 +264,109 @@ body {
 }
 
 .memory-grid.compact {
-    display: grid;
-    grid-template-columns: repeat(5, 1fr);
-    gap: 3px;
-    overflow-y: auto;
-    padding-right: 4px;
-    max-height: 350px;
-}
-
-.memory-cell {
-    background: var(--bg-main);
-    border: 1px solid var(--border-dim);
-    padding: 0.2rem;
-    border-radius: 4px;
     display: flex;
     flex-direction: column;
-    align-items: center;
-    font-family: var(--font-data);
-    font-size: 0.65rem;
-    position: relative;
+    padding: 1rem 4.5rem 1rem 3.5rem;
+    overflow-y: auto;
+    overflow-x: hidden;
+    gap: 0;
 }
 
-.pid-tag {
-    position: absolute;
-    top: 2px;
-    right: 3px;
-    font-size: 0.45rem;
-    font-weight: 800;
-    opacity: 0.7;
+.memory-block {
+    border: 1px solid var(--border-dim);
+    border-bottom: none;
+    background: var(--bg-main);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    transition: all 0.2s ease;
+    flex-shrink: 0;
+    width: 100%;
+}
+
+.memory-block:last-child {
+    border-bottom: 1px solid var(--border-dim);
+}
+
+.memory-block.free {
+    background: rgba(88, 166, 255, 0.03);
+    background-image: repeating-linear-gradient(45deg, transparent, transparent 10px, rgba(255, 255, 255, 0.02) 10px, rgba(255, 255, 255, 0.02) 20px);
+}
+
+.memory-block.active {
+    border-color: var(--accent);
+    background: var(--accent-dim);
+    z-index: 2;
+    box-shadow: inset 0 0 10px var(--accent-dim);
+}
+
+.block-label {
+    text-align: center;
+    font-family: var(--font-ui);
+    font-size: 0.75rem;
+    line-height: 1.2;
     pointer-events: none;
 }
 
-.memory-cell .addr {
-    font-size: 0.45rem;
+.block-label strong {
+    font-family: var(--font-data);
+    letter-spacing: 0.05em;
+}
+
+.block-label small {
     color: var(--text-muted);
+    font-size: 0.6rem;
 }
 
-.memory-cell .data {
-    font-size: 0.7rem;
+.block-addr {
+    position: absolute;
+    left: -3.2rem;
+    font-family: var(--font-data);
+    font-size: 0.65rem;
+    color: var(--text-muted);
+    width: 2.5rem;
+    text-align: right;
 }
 
-.memory-cell.active {
-    border-color: var(--accent);
-    background: var(--accent-dim);
-    box-shadow: 0 0 4px var(--accent);
+.block-addr.start {
+    top: -0.5rem;
 }
 
-.memory-cell.has-data {
+.block-addr.end {
+    bottom: -0.5rem;
+}
+
+.pc-marker {
+    position: absolute;
+    right: -3.5rem;
+    background: var(--bg-card);
+    border: 1px solid var(--accent);
     color: var(--accent);
+    font-size: 0.6rem;
+    font-weight: 700;
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: var(--font-data);
+    white-space: nowrap;
+    z-index: 10;
+}
+
+.pc-marker::before {
+    content: '';
+    position: absolute;
+    left: -5px;
+    top: 50%;
+    transform: translateY(-50%);
+    border-top: 4px solid transparent;
+    border-bottom: 4px solid transparent;
+    border-right: 4px solid var(--accent);
+}
+
+.free-text {
+    color: var(--text-muted);
+    font-style: italic;
+    font-size: 0.7rem;
 }
 
 .queues-split {
@@ -632,7 +687,10 @@ body {
 
 .version-overlay {
     position: absolute;
-    top: 0; left: 0; right: 0; bottom: 0;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
     background: rgba(22, 27, 34, 0.85);
     backdrop-filter: blur(2px);
     display: flex;
