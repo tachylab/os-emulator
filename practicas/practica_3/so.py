@@ -29,7 +29,6 @@ class Dispatcher():
 
     def save(self, pcb):
         pcb.pc = HARDWARE.cpu.pc
-        pcb.temporary_priority = pcb.priority #Al sacarle tiempo de cpu, su prioridad vuelve a ser la que era originalmente
         HARDWARE.cpu.pc = -1
 
 
@@ -44,7 +43,6 @@ class PCB():
         self._pc = 0
         self._state = StatePCB.NEW
         self._priority = priority
-        self._temporary_priority = priority
         self._tick_entrada_rq = None
 
     @property
@@ -82,14 +80,6 @@ class PCB():
     @tick_entrada_rq.setter
     def tick_entrada_rq(self, value):
         self._tick_entrada_rq = value
-
-    @property
-    def temporary_priority(self):
-        return self._temporary_priority
-
-    @temporary_priority.setter
-    def temporary_priority(self, value):
-        self._temporary_priority = value
 
 
 class PCBTable():
@@ -493,7 +483,6 @@ class NonPreemptivePriorityScheduler(AbastractScheduler):
                 pcb = a_eliminar.pop(0)
                 self._ready_queues[num_rq].remove(pcb)
                 self._ready_queues[num_rq - 1].append(pcb)
-                pcb.temporary_priority = pcb.temporary_priority - 1
                 pcb.tick_entrada_rq = HARDWARE.clock.currentTick
 
             num_rq += 1
@@ -510,7 +499,7 @@ class PreemptivePriorityScheduler(NonPreemptivePriorityScheduler):
 
     @override
     def mustExpropiate(self, PCBInCpu, PCBToAdd):
-        return (self.getNextInfo() != None) and (PCBToAdd.priority < PCBInCpu.temporary_priority and PCBToAdd.priority < self.getNextInfo().temporary_priority)
+        return (PCBToAdd.priority < PCBInCpu.priority)
 
 # Emulates the core of an Operative System
 class Kernel():
@@ -540,7 +529,7 @@ class Kernel():
         self._loader = Loader()
         self._pcb_table = PCBTable()
         self._dispatcher = Dispatcher()
-        self._scheduler = RoundRobin(self)
+        self._scheduler = PreemptivePriorityScheduler(self)
         self.running_pcb = None
         self._gantt_history = []
         self._idle_count = 0
