@@ -25,11 +25,11 @@ class StatePCB(Enum):
 class PCB:
 
     def __init__(self, pid, base_dir, priority):
-        self.verify_priority(priority)
+        self._priority = priority
+        self.verify_priority()
         self._pid = pid
         self._pc = 0
         self._base_dir = base_dir
-        self._priority = priority
         self._state = StatePCB.NEW
         self._rq_entry_tick = None
 
@@ -69,8 +69,8 @@ class PCB:
     def rq_entry_tick(self, tick):
         self._rq_entry_tick = tick
 
-    def verify_priority(self, priority):
-        if priority < 0 or priority > 4:
+    def verify_priority(self):
+        if self._priority < 0 or self._priority > 4:
             raise ValueError("La prioridad debe ser un valor entre 0 y 4.")
 
 ####################################################################################################################################################
@@ -113,7 +113,7 @@ class Loader:
 
     def __init__(self):
         self._next_dir_to_load = 0
-        self._memory_map = {} # {address : pid, ...}
+        self._memory_map = {}
 
     def load(self, program, pid):
         base_dir = self._next_dir_to_load
@@ -160,7 +160,7 @@ class Program:
 
         last = expanded[-1]
 
-        if not ASM.isEXIT(last): # Now test if last instruction is EXIT, if not... add an EXIT as final instruction
+        if not ASM.isEXIT(last):
             expanded.append(INSTRUCTION_EXIT)
 
         return expanded
@@ -222,7 +222,7 @@ class IoDeviceController: # Emulates an Input/Output device controller (driver)
 
 ####################################################################################################################################################
 
-class AbstractInterruptionHandler: # Emula los Handlers de las Interrupciones.
+class AbstractInterruptionHandler: # Representa a los Handlers de las Interrupciones.
 
     def __init__(self, kernel):
         self._kernel = kernel
@@ -232,7 +232,7 @@ class AbstractInterruptionHandler: # Emula los Handlers de las Interrupciones.
         return self._kernel
 
     def execute(self, irq):
-        log.logger.error("-- EXECUTE MUST BE OVERRIDEN in class {classname}".format(classname=self.__class__.__name__))
+        log.logger.error("-- EXECUTE MUST BE OVERRIDDEN in class {classname}".format(classname=self.__class__.__name__))
 
 ####################################################################################################################################################
 
@@ -251,19 +251,19 @@ class IoInInterruptionHandler(AbstractInterruptionHandler):
     def execute(self, irq):
         operation = irq.parameters
         running_pcb = self.kernel.running_pcb
-        self.kernel.ioDeviceController.run_operation(running_pcb, operation)
+        self.kernel.io_device_controller.run_operation(running_pcb, operation)
         running_pcb.state = StatePCB.WAITING
         self.kernel.try_load_next_pcb()
-        log.logger.info(self.kernel.ioDeviceController)
+        log.logger.info(self.kernel.io_device_controller)
 
 ####################################################################################################################################################
 
 class IoOutInterruptionHandler(AbstractInterruptionHandler):
 
     def execute(self, irq):
-        pcb_waiting = self.kernel.ioDeviceController.get_finished_pcb()
+        pcb_waiting = self.kernel.io_device_controller.get_finished_pcb()
         self.kernel.add_to_running_if_idle(pcb_waiting)
-        log.logger.info(self.kernel.ioDeviceController)
+        log.logger.info(self.kernel.io_device_controller)
 
 ####################################################################################################################################################
 
@@ -296,16 +296,14 @@ class TimeoutInterruptionHandler(AbstractInterruptionHandler):
 class StatInterruptionHandler(AbstractInterruptionHandler):
 
     def execute(self, irq):
-        # Si el simulador está pausado, este método se queda "esperando" acá, bloqueando el thread del hardware.
-        self.kernel.simulation.wait_if_paused()
-        
+        self.kernel.simulation.wait_if_paused()  # Si el simulador está pausado, este método se queda "esperando" acá, bloqueando el thread del hardware.
         tick = HARDWARE.clock.currentTick
         
         if hasattr(self.kernel, '_pending_runs'):
-            runs_to_execute = [r for r in self.kernel._pending_runs if tick >= r['target_tick']]
+            runs_to_execute = [r for r in self.kernel.pending_runs if tick >= r['target_tick']]
             for r in runs_to_execute:
                 threading.Thread(target=self.kernel.run, args=(r['program'], r['priority'])).start()
-                self.kernel._pending_runs.remove(r)
+                self.kernel.pending_runs.remove(r)
         
         running_pid = "Idle"
         if self.kernel.running_pcb:
@@ -313,9 +311,9 @@ class StatInterruptionHandler(AbstractInterruptionHandler):
             
         ready_pids = [str(pcb.pid) for pcb in self.kernel.scheduler.ready_queue_for_frontend()]
         
-        waiting_pids = [str(pair['pcb'].pid) for pair in self.kernel.ioDeviceController._waiting_queue]
-        if self.kernel.ioDeviceController._currentPCB:
-            waiting_pids.append(str(self.kernel.ioDeviceController._currentPCB.pid))
+        waiting_pids = [str(pair['pcb'].pid) for pair in self.kernel.io_device_controller.waiting_queue]
+        if self.kernel.io_device_controller.currentPCB:
+            waiting_pids.append(str(self.kernel.io_device_controller.currentPCB.pid))
         
         has_activity = (running_pid != "Idle") or ready_pids or waiting_pids
         if has_activity:
@@ -330,13 +328,10 @@ class StatInterruptionHandler(AbstractInterruptionHandler):
             self.kernel.simulation.pause()
             self.kernel.simulation.is_stepping = False
 
-        if running_pid == "Idle" and not ready_pids and self.kernel.ioDeviceController.device_is_idle():
+        if running_pid == "Idle" and not ready_pids and self.kernel.io_device_controller.device_is_idle():
             self.kernel.idle_count += 1
         else:
             self.kernel.idle_count = 0
-
-        # if self.kernel.idle_count >= 4:
-        #     HARDWARE.switchOff()
 
 ####################################################################################################################################################
 
@@ -346,26 +341,26 @@ class AbstractScheduler(ABC): # Es la interfaz que define el protocolo para todo
         self._kernel = kernel
 
     @abstractmethod
-    def add(self, pcb):
+    def add(self, pcb): # Agrega el PCB dado a la Ready Queue.
         pass
 
     @abstractmethod
-    def get_next(self):
+    def get_next(self): # Describe el próximo PCB de la Ready Queue.
         pass
 
-    def must_expropiate(self, pcb_in_cpu, pcb_to_add):
+    def must_expropiate(self, pcb_in_cpu, pcb_to_add): # Describe si debe expropiar el PCB en CPU en comparación con el PCB a agregar o no.
         return False
 
     @abstractmethod
-    def is_empty_ready_queue(self):
+    def is_empty_ready_queue(self): # Describe si la Ready Queue se encuentra vacía.
         pass
 
     @abstractmethod
-    def timeout(self):
+    def timeout(self): # Comportamiento que realiza el Scheduler en caso de una excepción de Timeout.
         pass
 
     @abstractmethod
-    def ready_queue_for_frontend(self):
+    def ready_queue_for_frontend(self): # Describe la Ready Queue que necesita el Front-End para poder funcionar.
         pass
 
 ####################################################################################################################################################
@@ -377,19 +372,22 @@ class FCFSScheduler(AbstractScheduler):
         self._ready_queue = []
 
     @override
-    def add(self, pcb):
+    def add(self, pcb): # Agrega el PCB dado al final de la Ready Queue.
         self._ready_queue.append(pcb)
 
     @override
-    def get_next(self):
+    def get_next(self): # Describe y elimina el primer PCB de la Ready Queue.
         return self._ready_queue.pop(0)
 
     @override
-    def is_empty_ready_queue(self):
+    def is_empty_ready_queue(self): # Describe si la cantidad de PCBs de la Ready Queue es cero.
         return len(self._ready_queue) == 0
 
+    def timeout(self): # Comportamiento que realiza el Scheduler en caso de una excepción de Timeout. En este caso, no hace nada.
+        pass
+
     @override
-    def ready_queue_for_frontend(self):
+    def ready_queue_for_frontend(self): # Describe la referencia de la Ready Queue.
         return self._ready_queue
 
 ####################################################################################################################################################
@@ -398,13 +396,11 @@ class RoundRobin(FCFSScheduler):
 
     def __init__(self, kernel):
         super().__init__(kernel)
-        HARDWARE.timer.quantum = 3   # Número de ticks de cada cuanto ocurre el context switch con el proceso en Running.
+        HARDWARE.timer.quantum = 3   # Número de ticks de cada cuánto ocurre el context switch con el proceso en Running.
 
     @override
     def must_expropiate(self, pcb_in_cpu, pcb_to_add):
-        # Queremos evitar el caso de que un proceso recién cargado o uno que vuelve del IOdevice expropie
-        # La otra opción es usar un timeoutEnabled que se activa solo en el handler de timeout, y, tras la operación, se desactiva.
-        return pcb_to_add.state != StatePCB.NEW and pcb_to_add.state != StatePCB.WAITING
+        return pcb_to_add.state != StatePCB.NEW and pcb_to_add.state != StatePCB.WAITING # Se quiere evitar el caso de que un proceso recién cargado o uno que vuelve del IOdevice expropie.
 
     @override
     def timeout(self):
@@ -432,62 +428,38 @@ class NonPreemptivePriorityScheduler(AbstractScheduler):
         rq_to_use = self._ready_queues[pcb.priority]
         rq_to_use.append(pcb)
 
-    #Poppea y nos retorna al siguiente de la RQ si hay uno. Esto PUEDE ser None
     @override
-    def getNext(self):
-        toReturn = None
-
-        num_rq = 0
-
-        while(num_rq < len(self._ready_queues)):
-            if len(self._ready_queues[num_rq]) > 0:
-                toReturn = self._ready_queues[num_rq].pop(0)
-                break
-
-            num_rq += 1
-
-        return toReturn
-
-    #Nos retorna al siguiente de la RQ si hay uno. Esto PUEDE ser None
-    def getNextInfo(self):
-        toReturn = None
-        num_rq = 0
-
-        while (num_rq < len(self.ready_queues)):
-            if len(self.ready_queues[num_rq]) > 0:
-                toReturn = self.ready_queues[num_rq][0]
-                break
-
-            num_rq += 1
-
-        return toReturn
+    def get_next(self):
+        for ready_queue in self._ready_queues.values():
+            if ready_queue:
+                return ready_queue.pop(0)
+        return None
 
     @override
-    def is_empty_ready_queue(self):
-        return (len(self._ready_queues[0]) == 0 and len(self._ready_queues[1]) == 0 and len(self._ready_queues[2]) == 0 and
-                len(self._ready_queues[3]) == 0 and len(self._ready_queues[4]) == 0)
+    def is_empty_ready_queue(self): # Devuelve si la Ready Queue se encuentra vacía. En este caso, si todas las Ready Queue del diccionario se encuentran vacías.
+        return all(not ready_queue for ready_queue in self._ready_queues.values())
 
     def timeout(self):
         num_rq = 1 #la SEGUNDA rq del SO (porque no arrancamos con la primera, ya que ya es la de mayor prioridad y esos procesos no pueden envejecer más)
 
-        while(num_rq < len(self._ready_queues)):
+        while num_rq < len(self._ready_queues):
             pos_rq = 0
 
             #estos son los pcbs que queremos envejecer en 1
             a_eliminar = []
 
-            while (pos_rq < len(self._ready_queues[num_rq])):
+            while pos_rq < len(self._ready_queues[num_rq]):
                 pcb_actual = self._ready_queues[num_rq][pos_rq]
 
                 diferencia = HARDWARE.clock.currentTick - pcb_actual.rq_entry_tick
 
-                if (diferencia >= self._limite):
+                if diferencia >= self._limite:
                     a_eliminar.append(pcb_actual)
 
                 pos_rq += 1
 
             #borramos a los elementos a envejecer de su vieja RQ y los agregamos a su nueva RQ
-            while (len(a_eliminar) != 0):
+            while len(a_eliminar) != 0:
                 pcb = a_eliminar.pop(0)
                 self._ready_queues[num_rq].remove(pcb)
                 self._ready_queues[num_rq - 1].append(pcb)
@@ -497,95 +469,66 @@ class NonPreemptivePriorityScheduler(AbstractScheduler):
 
     @override
     def ready_queue_for_frontend(self):
-        lista_de_rqs = list(self._ready_queues.values())
-        aplanada = []
-        for sublista in lista_de_rqs:
-            aplanada.extend(sublista)
-        return aplanada
+        return [pcb for ready_queue in self._ready_queues.values() for pcb in ready_queue]
 
 ####################################################################################################################################################
 
 class PreemptivePriorityScheduler(NonPreemptivePriorityScheduler):
 
     @override
-    def mustExpropiate(self, PCBInCpu, PCBToAdd):
-        return (PCBToAdd.priority < PCBInCpu.priority)
+    def must_expropiate(self, pcb_in_cpu, pcb_to_add):
+        return pcb_to_add.priority < pcb_in_cpu.priority
 
 ####################################################################################################################################################
 
-class Kernel(): # Emulates the core of an Operative System
+class Kernel: # Emulates the core of an Operative System
 
     def __init__(self):
-        # Setup interruption handlers
-        killHandler = KillInterruptionHandler(self)
-        HARDWARE.interruptVector.register(KILL_INTERRUPTION_TYPE, killHandler)
+        # Se instancian y registran los diferentes Handlers al Hardware.
+        kill_handler = KillInterruptionHandler(self)
+        HARDWARE.interruptVector.register(KILL_INTERRUPTION_TYPE, kill_handler)
 
-        ioInHandler = IoInInterruptionHandler(self)
-        HARDWARE.interruptVector.register(IO_IN_INTERRUPTION_TYPE, ioInHandler)
+        io_in_handler = IoInInterruptionHandler(self)
+        HARDWARE.interruptVector.register(IO_IN_INTERRUPTION_TYPE, io_in_handler)
 
-        ioOutHandler = IoOutInterruptionHandler(self)
-        HARDWARE.interruptVector.register(IO_OUT_INTERRUPTION_TYPE, ioOutHandler)
+        io_out_handler = IoOutInterruptionHandler(self)
+        HARDWARE.interruptVector.register(IO_OUT_INTERRUPTION_TYPE, io_out_handler)
 
-        newHandler = NewInterruptionHandler(self)
-        HARDWARE.interruptVector.register(NEW_INTERRUPTION_TYPE, newHandler)
+        new_handler = NewInterruptionHandler(self)
+        HARDWARE.interruptVector.register(NEW_INTERRUPTION_TYPE, new_handler)
 
-        timeoutHandler = TimeoutInterruptionHandler(self)
-        HARDWARE.interruptVector.register(TIMEOUT_INTERRUPTION_TYPE, timeoutHandler)
+        timeout_handler = TimeoutInterruptionHandler(self)
+        HARDWARE.interruptVector.register(TIMEOUT_INTERRUPTION_TYPE, timeout_handler)
 
-        statHandler = StatInterruptionHandler(self)
-        HARDWARE.interruptVector.register(STAT_INTERRUPTION_TYPE, statHandler)
+        stat_handler = StatInterruptionHandler(self)
+        HARDWARE.interruptVector.register(STAT_INTERRUPTION_TYPE, stat_handler)
 
-        # Controls the Hardware's I/O Device
-        self._ioDeviceController = IoDeviceController(HARDWARE.ioDevice)
+        # Se instancian los componentes que utiliza el Kernel.
+        self._io_device_controller = IoDeviceController(HARDWARE.ioDevice)
         self._loader = Loader()
         self._pcb_table = PCBTable()
         self._dispatcher = Dispatcher()
         self._scheduler = PreemptivePriorityScheduler(self)
-        self.running_pcb = None
+        self._running_pcb = None
+
+        # Se instancian los componentes necesarios para el Front-End.
         self._gantt_history = []
         self._idle_count = 0
         self._console_output = []
         self._system_logs = []
         self._pending_runs = []
-        self.version = 3
+        self._version = 3
+        self._simulation = SimulationControls(self)
+        self._shell = Shell(self)
+        self._all_schedulers = {"FCFS" : FCFSScheduler,
+                               "Priority" : NonPreemptivePriorityScheduler,
+                               "PreemptivePriority" : PreemptivePriorityScheduler,
+                               "RoundRobin": RoundRobin}
         HARDWARE.cpu.enable_stats = True
 
-        self.simulation = SimulationControls(self)
-        self.shell = Shell(self)
-
-    def change_scheduler(self, scheduler_type):
-        old_ready_queue = self._scheduler.ready_queue_for_frontend() if self._scheduler else []
-        
-        if scheduler_type == "FCFS":
-            self._scheduler = FCFSScheduler()
-        elif scheduler_type == "Priority":
-            self._scheduler = NonPreemptivePriorityScheduler()
-        elif scheduler_type == "PreemptivePriority":
-            self._scheduler = PreemptivePriorityScheduler()
-        elif scheduler_type == "RoundRobin":
-            self._scheduler = RoundRobin()
-        
-        # Migrate ready queue
-        for pcb in old_ready_queue:
-            self._scheduler.add(pcb)
-        
-        log.logger.info(f"Scheduler changed to: {scheduler_type}")
-
     @property
-    def clock_paused(self):
-        return self.simulation.clock_paused
-
-    @property
-    def console_output(self):
-        return self._console_output
-
-    @property
-    def system_logs(self):
-        return self._system_logs
-
-    @property
-    def ioDeviceController(self):
-        return self._ioDeviceController
+    def io_device_controller(self):
+        return self._io_device_controller
 
     @property
     def loader(self):
@@ -612,11 +555,28 @@ class Kernel(): # Emulates the core of an Operative System
         return self._scheduler
 
     @property
+    def clock_paused(self):
+        return self._simulation.clock_paused
+
+    @property
+    def console_output(self):
+        return self._console_output
+
+    @property
+    def system_logs(self):
+        return self._system_logs
+
+    @property
     def gantt_history(self):
         return self._gantt_history
 
-    def add_gantt_entry(self, entry):
-        self._gantt_history.append(entry)
+    @property
+    def simulation(self):
+        return self._simulation
+
+    @property
+    def pending_runs(self):
+        return self._pending_runs
 
     @property
     def idle_count(self):
@@ -626,32 +586,44 @@ class Kernel(): # Emulates the core of an Operative System
     def idle_count(self, value):
         self._idle_count = value
 
+    def change_scheduler(self, scheduler_type):
+        old_ready_queue = self._scheduler.ready_queue_for_frontend() if self._scheduler else []
+        self._scheduler = self._all_schedulers[scheduler_type](self)
+
+        for pcb in old_ready_queue: # Migrate Ready Queue.
+            self._scheduler.add(pcb)
+
+        log.logger.info(f"Scheduler changed to: {scheduler_type}")
+
+    def add_gantt_entry(self, entry):
+        self._gantt_history.append(entry)
 
     def run_batch(self, batch):
-        log.logger.info("\n Executing batch: {name}".format(name=batch.name))
+        log.logger.info("\n Executing batch: {name}".format(name = batch.name))
         for item in batch.programs:
             target_tick = HARDWARE.clock.currentTick + item['tick']
-            self._pending_runs.append({'target_tick': target_tick, 'program': item['program'], 'priority': item['priority']})
+            self.pending_runs.append({'target_tick': target_tick, 'program': item['program'], 'priority': item['priority']})
 
     def run(self, program, priority): # Emulates a "system call" for programs execution
-        log.logger.info("\n Executing program: {name}".format(name=program.name))
+        log.logger.info("\n Executing program: {name}".format(name = program.name))
         log.logger.info(HARDWARE)
         parameters = {'program': program, 'priority': priority}
-        newIRQ = IRQ(NEW_INTERRUPTION_TYPE, parameters)
-        HARDWARE.interruptVector.handle(newIRQ)
+        new_irq = IRQ(NEW_INTERRUPTION_TYPE, parameters)
+        HARDWARE.interruptVector.handle(new_irq)
 
     def timeout(self):
         self._scheduler.timeout()
 
     def add_to_running_if_idle(self, pcb):
-        if HARDWARE.cpu.pc == -1:  # If CPU is idle
+        if HARDWARE.cpu.pc == -1:
             self.context_switch(pcb)
         else:
             self.add_if_can_expropiate(pcb)
 
     def add_if_can_expropiate(self, pcb_to_add):
         old_pcb = self.running_pcb
-        if self._scheduler.mustExpropiate(old_pcb, pcb_to_add): #si se puede expropiar tiempo de cpu, se expropia
+
+        if self._scheduler.must_expropiate(old_pcb, pcb_to_add): # Si se puede expropiar tiempo de cpu, se expropia.
             self.dispatcher.save(old_pcb)
             old_pcb.state = StatePCB.READY 
             self.context_switch(pcb_to_add)
@@ -664,17 +636,17 @@ class Kernel(): # Emulates the core of an Operative System
         HARDWARE.timer.reset()
         self.dispatcher.load(pcb_to_add)
         pcb_to_add.state = StatePCB.RUNNING
-        self.running_pcb = pcb_to_add
+        self._running_pcb = pcb_to_add
 
     def try_load_next_pcb(self):
         old_pcb = self.running_pcb
         self.dispatcher.save(old_pcb)
+        next_pcb = self._scheduler.get_next()
 
-        if not self._scheduler.is_empty_ready_queue():
-            next_pcb = self._scheduler.getNext()
+        if next_pcb is not None:
             self.context_switch(next_pcb)
         else:
-            self.running_pcb = None
+            self._running_pcb = None
 
     def __repr__(self):
         return "Kernel "
