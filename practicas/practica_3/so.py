@@ -440,32 +440,21 @@ class NonPreemptivePriorityScheduler(AbstractScheduler):
         return all(not ready_queue for ready_queue in self._ready_queues.values())
 
     def timeout(self):
-        num_rq = 1 #la SEGUNDA rq del SO (porque no arrancamos con la primera, ya que ya es la de mayor prioridad y esos procesos no pueden envejecer más)
+        current_tick = HARDWARE.clock.currentTick
+        num_ready_queues = len(self._ready_queues)
 
-        while num_rq < len(self._ready_queues):
-            pos_rq = 0
+        # Se itera sobre las claves del diccionario desde la prioridad 1 en adelante.
+        for priority in range(1, num_ready_queues):
+            current_queue = self._ready_queues[priority]
+            next_queue = self._ready_queues[priority - 1]
 
-            #estos son los pcbs que queremos envejecer en 1
-            a_eliminar = []
+            # Filtramos los PCBs que cumplieron el tiempo límite para envejecer
+            to_promote = [pcb for pcb in current_queue if current_tick - pcb.rq_entry_tick >= self._limite]
 
-            while pos_rq < len(self._ready_queues[num_rq]):
-                pcb_actual = self._ready_queues[num_rq][pos_rq]
-
-                diferencia = HARDWARE.clock.currentTick - pcb_actual.rq_entry_tick
-
-                if diferencia >= self._limite:
-                    a_eliminar.append(pcb_actual)
-
-                pos_rq += 1
-
-            #borramos a los elementos a envejecer de su vieja RQ y los agregamos a su nueva RQ
-            while len(a_eliminar) != 0:
-                pcb = a_eliminar.pop(0)
-                self._ready_queues[num_rq].remove(pcb)
-                self._ready_queues[num_rq - 1].append(pcb)
-                pcb.enter_tick_rq = HARDWARE.clock.currentTick
-
-            num_rq += 1
+            for pcb in to_promote:
+                current_queue.remove(pcb)         # Lo sacamos de la cola actual
+                pcb.rq_entry_tick = current_tick  # Actualizamos su tick de entrada.
+                next_queue.append(pcb)            # Lo promovemos a la cola de mayor prioridad.
 
     @override
     def ready_queue_for_frontend(self):
