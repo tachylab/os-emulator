@@ -81,19 +81,31 @@ class PCBTable:
         self._pcbs = {}
         self._new_pid = 0
 
+    @property
+    def pcbs(self):
+        return self._pcbs
+
+    @property
+    def new_pid(self):
+        pass # Existe para poder definir el setter.
+
+    @new_pid.setter
+    def new_pid(self, value):
+        self._new_pid = value
+
     def get(self, pid):
         return self._pcbs[pid]
+
+    def get_new_pid(self):
+        pid = self._new_pid
+        self._new_pid += 1
+        return pid
 
     def add(self, pcb):
         self._pcbs[pcb.pid] = pcb
 
     def remove(self, pid):
         self._pcbs.pop(pid)
-
-    def get_new_pid(self):
-        pid = self._new_pid
-        self._new_pid += 1
-        return pid
 
 ####################################################################################################################################################
 
@@ -114,6 +126,18 @@ class Loader:
     def __init__(self):
         self._next_dir_to_load = 0
         self._memory_map = {}
+
+    @property
+    def memory_map(self):
+        return self._memory_map
+
+    @property
+    def next_dir_to_load(self):
+        return self._next_dir_to_load
+
+    @next_dir_to_load.setter
+    def next_dir_to_load(self, value):
+        self._next_dir_to_load = value
 
     def load(self, program, pid):
         base_dir = self._next_dir_to_load
@@ -141,6 +165,10 @@ class Program:
     @property
     def name(self):
         return self._name
+
+    @name.setter
+    def name(self, value):
+        self._name = value
 
     @property
     def instructions(self):
@@ -187,6 +215,14 @@ class IoDeviceController: # Emulates an Input/Output device controller (driver)
         self._waiting_queue = []
         self._current_pcb = None
 
+    @property
+    def waiting_queue(self):
+        return self._waiting_queue
+
+    @property
+    def current_pcb(self):
+        return self._current_pcb
+
     def run_operation(self, pcb, instruction):
         pair = {'pcb': pcb, 'instruction': instruction}
         self._waiting_queue.append(pair) # append: adds the element at the end of the queue
@@ -208,14 +244,6 @@ class IoDeviceController: # Emulates an Input/Output device controller (driver)
 
     def device_is_idle(self):
         return self._device.is_idle
-
-    @property
-    def waiting_queue(self):
-        return self._waiting_queue
-
-    @property
-    def current_pcb(self):
-        return self._current_pcb
 
     def __repr__(self):
         return "IoDeviceController for {deviceID} running: {currentPCB} waiting: {waiting_queue}".format(deviceID=self._device.deviceId, currentPCB=self._current_pcb, waiting_queue=self._waiting_queue)
@@ -298,8 +326,8 @@ class StatInterruptionHandler(AbstractInterruptionHandler):
     def execute(self, irq):
         self.kernel.simulation.wait_if_paused()  # Si el simulador está pausado, este método se queda "esperando" acá, bloqueando el thread del hardware.
         tick = HARDWARE.clock.currentTick
-        
-        if hasattr(self.kernel, '_pending_runs'):
+
+        if hasattr(self.kernel, 'pending_runs'):
             runs_to_execute = [r for r in self.kernel.pending_runs if tick >= r['target_tick']]
             for r in runs_to_execute:
                 threading.Thread(target=self.kernel.run, args=(r['program'], r['priority'])).start()
@@ -312,8 +340,8 @@ class StatInterruptionHandler(AbstractInterruptionHandler):
         ready_pids = [str(pcb.pid) for pcb in self.kernel.scheduler.ready_queue_for_frontend()]
         
         waiting_pids = [str(pair['pcb'].pid) for pair in self.kernel.io_device_controller.waiting_queue]
-        if self.kernel.io_device_controller.currentPCB:
-            waiting_pids.append(str(self.kernel.io_device_controller.currentPCB.pid))
+        if self.kernel.io_device_controller.current_pcb:
+            waiting_pids.append(str(self.kernel.io_device_controller.current_pcb.pid))
         
         has_activity = (running_pid != "Idle") or ready_pids or waiting_pids
         if has_activity:
@@ -415,8 +443,8 @@ class NonPreemptivePriorityScheduler(AbstractScheduler):
     def __init__(self, kernel):
         super().__init__(kernel)
         self._ready_queues = {0: [], 1: [], 2: [], 3: [], 4: []}
-        self._limite = 3             # Límite de ticks desde la entrada del proceso a la RQ para realizar ageing.
-        HARDWARE.timer.quantum = 0   # El chequeo del ageing se realiza en todos los ticks.
+        self._limite = 3             # Límite de ticks desde la entrada del proceso a la RQ para realizar aging.
+        HARDWARE.timer.quantum = 0   # El chequeo del aging se realiza en todos los ticks.
 
     @property
     def ready_queues(self):
@@ -448,13 +476,13 @@ class NonPreemptivePriorityScheduler(AbstractScheduler):
             current_queue = self._ready_queues[priority]
             next_queue = self._ready_queues[priority - 1]
 
-            # Filtramos los PCBs que cumplieron el tiempo límite para envejecer
+            # Se filtran los PCBs que cumplieron el tiempo límite para envejecer
             to_promote = [pcb for pcb in current_queue if current_tick - pcb.rq_entry_tick >= self._limite]
 
             for pcb in to_promote:
-                current_queue.remove(pcb)         # Lo sacamos de la cola actual
-                pcb.rq_entry_tick = current_tick  # Actualizamos su tick de entrada.
-                next_queue.append(pcb)            # Lo promovemos a la cola de mayor prioridad.
+                current_queue.remove(pcb)         # Se saca de la cola actual
+                pcb.rq_entry_tick = current_tick  # Se actualiza su tick de entrada.
+                next_queue.append(pcb)            # Se pasa a la cola de mayor prioridad.
 
     @override
     def ready_queue_for_frontend(self):
@@ -551,9 +579,21 @@ class Kernel: # Emulates the core of an Operative System
     def console_output(self):
         return self._console_output
 
+    @console_output.setter
+    def console_output(self, value):
+        self._console_output = value
+
     @property
     def system_logs(self):
         return self._system_logs
+
+    @system_logs.setter
+    def system_logs(self, value):
+        self._system_logs = value
+
+    @property
+    def shell(self):
+        return self._shell
 
     @property
     def gantt_history(self):
@@ -566,6 +606,10 @@ class Kernel: # Emulates the core of an Operative System
     @property
     def pending_runs(self):
         return self._pending_runs
+
+    @property
+    def version(self):
+        return self._version
 
     @property
     def idle_count(self):
@@ -630,9 +674,9 @@ class Kernel: # Emulates the core of an Operative System
     def try_load_next_pcb(self):
         old_pcb = self.running_pcb
         self.dispatcher.save(old_pcb)
-        next_pcb = self._scheduler.get_next()
 
-        if next_pcb is not None:
+        if not self.scheduler.is_empty_ready_queue():
+            next_pcb = self.scheduler.get_next()
             self.context_switch(next_pcb)
         else:
             self._running_pcb = None
