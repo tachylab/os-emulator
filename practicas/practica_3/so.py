@@ -339,10 +339,12 @@ class StatInterruptionHandler(AbstractInterruptionHandler):
             
         ready_pids = [str(pcb.pid) for pcb in self.kernel.scheduler.ready_queue_for_frontend()]
         
-        waiting_pids = [str(pair['pcb'].pid) for pair in self.kernel.io_device_controller.waiting_queue]
+        waiting_pids = []
         if self.kernel.io_device_controller.current_pcb:
             waiting_pids.append(str(self.kernel.io_device_controller.current_pcb.pid))
-        
+
+        waiting_pids.extend([str(pair['pcb'].pid) for pair in self.kernel.io_device_controller.waiting_queue])
+
         has_activity = (running_pid != "Idle") or ready_pids or waiting_pids
         if has_activity:
             self.kernel.add_gantt_entry({
