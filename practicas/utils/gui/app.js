@@ -60,7 +60,8 @@ const VERSION_CONSTRAINTS = [
     { id: 'gantt-card', min: 3 },
     { id: 'scheduler-selector', min: 3, isControl: true },
     { id: 'play-pause-btn', min: 3, isControl: true },
-    { id: 'step-btn', min: 3, isControl: true }
+    { id: 'step-btn', min: 3, isControl: true },
+    { id: 'memory-tab-blocks', min: 3, isControl: true }
 ];
 
 const ColorPalette = {
@@ -87,6 +88,7 @@ class SimulatorApp {
             'logs-output': []
         };
         this.activeMemoryView = 'blocks';
+        this.memoryTabManuallySwitched = false;
 
         this.dom = {};
     }
@@ -251,12 +253,16 @@ class SimulatorApp {
         }
     }
 
-    handleMemoryTabSwitch(e) {
-        this.dom.memoryTabs.forEach(t => t.classList.remove('active'));
-        e.target.classList.add('active');
-
-        const view = e.target.getAttribute('data-view');
+    setMemoryView(view) {
         this.activeMemoryView = view;
+
+        this.dom.memoryTabs.forEach(t => {
+            if (t.getAttribute('data-view') === view) {
+                t.classList.add('active');
+            } else {
+                t.classList.remove('active');
+            }
+        });
 
         if (view === 'blocks') {
             if (this.dom['memory-grid']) this.dom['memory-grid'].style.display = 'flex';
@@ -265,6 +271,12 @@ class SimulatorApp {
             if (this.dom['memory-grid']) this.dom['memory-grid'].style.display = 'none';
             if (this.dom['memory-cells-grid']) this.dom['memory-cells-grid'].style.display = 'grid';
         }
+    }
+
+    handleMemoryTabSwitch(e) {
+        this.memoryTabManuallySwitched = true;
+        const view = e.target.getAttribute('data-view');
+        this.setMemoryView(view);
 
         if (this.state && this.state.hardware) {
             this.renderMemory(this.state.hardware.memory, this.state.hardware.physical_pc, this.state.hardware.memory_map);
@@ -393,6 +405,13 @@ class SimulatorApp {
     }
 
     applyVersionConstraints(version) {
+        if (!this.memoryTabManuallySwitched) {
+            const defaultView = version < 3 ? 'cells' : 'blocks';
+            if (this.activeMemoryView !== defaultView) {
+                this.setMemoryView(defaultView);
+            }
+        }
+
         VERSION_CONSTRAINTS.forEach(c => {
             const el = document.getElementById(c.id);
             if (!el) return;
