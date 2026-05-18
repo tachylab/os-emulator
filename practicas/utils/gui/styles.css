@@ -829,3 +829,55 @@ body {
 .queue-sub {
     position: relative;
 }
+
+.scheduler-switcher-group {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.quantum-control {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    background: var(--bg-card);
+    border: 1px solid var(--border-bright);
+    border-radius: var(--radius);
+    padding: 0.15rem 0.5rem 0.15rem 0.6rem;
+    height: 30px;
+    transition: all 0.2s ease;
+}
+
+.quantum-control:hover, .quantum-control:focus-within {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent-dim);
+}
+
+.quantum-control .label {
+    font-size: 0.65rem;
+    font-weight: 600;
+    color: var(--text-muted);
+    user-select: none;
+}
+
+.quantum-input {
+    background: transparent;
+    border: none;
+    color: var(--text-bright);
+    width: 32px;
+    font-size: 0.75rem;
+    font-family: var(--font-data);
+    outline: none;
+    text-align: center;
+    padding: 0;
+}
+
+.quantum-input::-webkit-outer-spin-button,
+.quantum-input::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+
+.quantum-input[type=number] {
+    -moz-appearance: textfield;
+}

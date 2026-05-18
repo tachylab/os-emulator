@@ -630,14 +630,17 @@ class Kernel: # Emulates the core of an Operative System
     def idle_count(self, value):
         self._idle_count = value
 
-    def change_scheduler(self, scheduler_type):
+    def change_scheduler(self, scheduler_type, quantum=None):
         old_ready_queue = self._scheduler.ready_queue_for_frontend() if self._scheduler else []
         self._scheduler = self._all_schedulers[scheduler_type](self)
+
+        if scheduler_type == "RoundRobin" and quantum is not None:
+            HARDWARE.timer.quantum = quantum
 
         for pcb in old_ready_queue: # Migrate Ready Queue.
             self._scheduler.add(pcb)
 
-        log.logger.info(f"Scheduler changed to: {scheduler_type}")
+        log.logger.info(f"Scheduler changed to: {scheduler_type} (Quantum: {HARDWARE.timer.quantum})")
 
     def add_gantt_entry(self, entry):
         self._gantt_history.append(entry)

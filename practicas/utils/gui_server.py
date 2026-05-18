@@ -74,8 +74,9 @@ class GUIHandler(http.server.SimpleHTTPRequestHandler):
                 post_data = self.rfile.read(content_length)
                 data = json.loads(post_data)
                 scheduler_type = data.get('type', '')
+                quantum = data.get('quantum', None)
                 if _kernel and hasattr(_kernel, 'change_scheduler'):
-                    _kernel.change_scheduler(scheduler_type)
+                    _kernel.change_scheduler(scheduler_type, quantum)
                 self.send_response(204)
                 self.end_headers()
             else:
@@ -161,6 +162,10 @@ class GUIHandler(http.server.SimpleHTTPRequestHandler):
             console_output = getattr(_kernel, 'console_output', [])
             system_logs = getattr(_kernel, 'system_logs', [])
             
+        quantum = 0
+        if hasattr(HARDWARE, 'timer') and hasattr(HARDWARE.timer, 'quantum'):
+            quantum = HARDWARE.timer.quantum
+
         return {
             "hardware": {
                 "cpu_pc": cpu_pc,
@@ -175,7 +180,8 @@ class GUIHandler(http.server.SimpleHTTPRequestHandler):
                 "cpu": {
                     "pid": cpu_pid
                 },
-                "tick": tick
+                "tick": tick,
+                "quantum": quantum
             },
             "kernel": {
                 "running_pcb": running_pcb,

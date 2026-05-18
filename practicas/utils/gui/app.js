@@ -1,5 +1,12 @@
 const API_URL = '/api/state';
 
+const SCHEDULER_MAPPING = {
+    'FCFSScheduler': 'FCFS',
+    'NonPreemptivePriorityScheduler': 'Priority',
+    'PreemptivePriorityScheduler': 'PreemptivePriority',
+    'RoundRobin': 'RoundRobin'
+};
+
 async function fetchState() {
     try {
         const response = await fetch(API_URL);
@@ -65,9 +72,22 @@ function updateDashboard(state) {
         document.getElementById('scheduler-type').textContent = type;
 
         const selector = document.getElementById('scheduler-selector');
-        const shortName = type.replace('Scheduler', '');
-        if (selector.value !== shortName && Array.from(selector.options).some(o => o.value === shortName)) {
-            selector.value = shortName;
+        const mappedValue = SCHEDULER_MAPPING[type] || type.replace('Scheduler', '');
+        if (selector.value !== mappedValue && Array.from(selector.options).some(o => o.value === mappedValue)) {
+            selector.value = mappedValue;
+        }
+
+        const quantumWrapper = document.getElementById('quantum-control-wrapper');
+        const quantumInput = document.getElementById('quantum-input');
+        if (mappedValue === 'RoundRobin') {
+            if (quantumWrapper) quantumWrapper.style.display = 'flex';
+            if (quantumInput && state.hardware && state.hardware.quantum !== undefined) {
+                if (document.activeElement !== quantumInput) {
+                    quantumInput.value = state.hardware.quantum;
+                }
+            }
+        } else {
+            if (quantumWrapper) quantumWrapper.style.display = 'none';
         }
     }
 
@@ -634,16 +654,44 @@ document.getElementById('console-input').addEventListener('keydown', async (e) =
 
 document.getElementById('scheduler-selector').addEventListener('change', async (e) => {
     const type = e.target.value;
+    const quantumInput = document.getElementById('quantum-input');
+    const quantum = quantumInput ? parseInt(quantumInput.value, 10) || 3 : 3;
+
+    const quantumWrapper = document.getElementById('quantum-control-wrapper');
+    if (type === 'RoundRobin') {
+        if (quantumWrapper) quantumWrapper.style.display = 'flex';
+    } else {
+        if (quantumWrapper) quantumWrapper.style.display = 'none';
+    }
+
     try {
         await fetch('/api/kernel/scheduler', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ type, quantum: 3 })
+            body: JSON.stringify({ type, quantum })
         });
     } catch (err) {
         console.error('Error changing scheduler:', err);
     }
 });
+
+const quantumInput = document.getElementById('quantum-input');
+if (quantumInput) {
+    quantumInput.addEventListener('change', async (e) => {
+        const selector = document.getElementById('scheduler-selector');
+        const type = selector ? selector.value : 'RoundRobin';
+        const quantum = parseInt(e.target.value, 10) || 3;
+        try {
+            await fetch('/api/kernel/scheduler', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ type, quantum })
+            });
+        } catch (err) {
+            console.error('Error changing quantum:', err);
+        }
+    });
+}
 
 document.querySelectorAll('.console-tab').forEach(tab => {
     tab.addEventListener('click', (e) => {

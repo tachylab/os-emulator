@@ -35,13 +35,19 @@
             </div>
 
             <div class="header-actions">
-                <div class="scheduler-switcher">
-                    <select id="scheduler-selector" class="dropdown-select">
-                        <option value="PreemptivePriority">Preemptive Priority</option>
-                        <option value="Priority">Non-Preemptive Priority</option>
-                        <option value="FCFS">FCFS</option>
-                        <option value="RoundRobin">RoundRobin</option>
-                    </select>
+                <div class="scheduler-switcher-group">
+                    <div class="scheduler-switcher">
+                        <select id="scheduler-selector" class="dropdown-select">
+                            <option value="PreemptivePriority">Preemptive Priority</option>
+                            <option value="Priority">Non-Preemptive Priority</option>
+                            <option value="FCFS">FCFS</option>
+                            <option value="RoundRobin">RoundRobin</option>
+                        </select>
+                    </div>
+                    <div id="quantum-control-wrapper" class="quantum-control" style="display: none;">
+                        <span class="label">Q:</span>
+                        <input type="number" id="quantum-input" class="quantum-input" min="1" max="100" value="3">
+                    </div>
                 </div>
 
                 <div class="controls-group">
