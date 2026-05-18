@@ -86,6 +86,7 @@ class SimulatorApp {
             'console-output': [],
             'logs-output': []
         };
+        this.activeMemoryView = 'blocks';
 
         this.dom = {};
     }
@@ -100,8 +101,8 @@ class SimulatorApp {
         const ids = [
             'tick-counter', 'scheduler-type', 'scheduler-selector', 'quantum-control-wrapper',
             'quantum-input', 'cpu-pc', 'cpu-pid', 'mmu-logical', 'mmu-base', 'mmu-physical',
-            'device-id', 'device-status', 'memory-grid', 'pcb-table-body', 'ready-queue',
-            'waiting-queue', 'gantt-container', 'stats-table-body', 'stats-table-footer',
+            'device-id', 'device-status', 'memory-grid', 'memory-cells-grid', 'pcb-table-body',
+            'ready-queue', 'waiting-queue', 'gantt-container', 'stats-table-body', 'stats-table-footer',
             'console-output', 'logs-output', 'console-input', 'idle-tag', 'play-pause-btn',
             'play-pause-icon', 'step-btn', 'export-gantt-btn', 'boot-overlay', 'boot-logs'
         ];
@@ -114,6 +115,7 @@ class SimulatorApp {
         this.dom.consoleTabs = document.querySelectorAll('.console-tab');
         this.dom.consolePanes = document.querySelectorAll('.console-pane');
         this.dom.brandTitle = document.querySelector('.brand h1');
+        this.dom.memoryTabs = document.querySelectorAll('.memory-tab');
     }
 
     bindEvents() {
@@ -141,6 +143,10 @@ class SimulatorApp {
 
         this.dom.consoleTabs.forEach(tab => {
             tab.addEventListener('click', (e) => this.handleTabSwitch(e));
+        });
+
+        this.dom.memoryTabs.forEach(tab => {
+            tab.addEventListener('click', (e) => this.handleMemoryTabSwitch(e));
         });
     }
 
@@ -242,6 +248,26 @@ class SimulatorApp {
 
             const output = pane.querySelector('.console-output');
             if (output) output.scrollTop = output.scrollHeight;
+        }
+    }
+
+    handleMemoryTabSwitch(e) {
+        this.dom.memoryTabs.forEach(t => t.classList.remove('active'));
+        e.target.classList.add('active');
+
+        const view = e.target.getAttribute('data-view');
+        this.activeMemoryView = view;
+
+        if (view === 'blocks') {
+            if (this.dom['memory-grid']) this.dom['memory-grid'].style.display = 'flex';
+            if (this.dom['memory-cells-grid']) this.dom['memory-cells-grid'].style.display = 'none';
+        } else {
+            if (this.dom['memory-grid']) this.dom['memory-grid'].style.display = 'none';
+            if (this.dom['memory-cells-grid']) this.dom['memory-cells-grid'].style.display = 'grid';
+        }
+
+        if (this.state && this.state.hardware) {
+            this.renderMemory(this.state.hardware.memory, this.state.hardware.physical_pc, this.state.hardware.memory_map);
         }
     }
 
@@ -470,11 +496,19 @@ class SimulatorApp {
     }
 
     renderMemory(memoryArray, currentPc, memoryMap) {
+        if (!memoryArray || memoryArray.length === 0) return;
+
+        if (this.activeMemoryView === 'blocks') {
+            this.renderBlocksView(memoryArray, currentPc, memoryMap);
+        } else {
+            this.renderCellsView(memoryArray, currentPc, memoryMap);
+        }
+    }
+
+    renderBlocksView(memoryArray, currentPc, memoryMap) {
         const grid = this.dom['memory-grid'];
         if (!grid) return;
         grid.innerHTML = '';
-
-        if (!memoryArray || memoryArray.length === 0) return;
 
         const blocks = [];
         let currentStart = 0;
@@ -537,6 +571,44 @@ class SimulatorApp {
             }
 
             grid.appendChild(blockEl);
+        });
+    }
+
+    renderCellsView(memoryArray, currentPc, memoryMap) {
+        const grid = this.dom['memory-cells-grid'];
+        if (!grid) return;
+        grid.innerHTML = '';
+
+        memoryArray.forEach((val, index) => {
+            const cell = document.createElement('div');
+            cell.className = 'memory-cell';
+
+            if (index === currentPc) {
+                cell.classList.add('active');
+            }
+
+            const pid = memoryMap[index];
+            if (pid !== undefined && pid !== null) {
+                cell.classList.add('has-data');
+
+                const tag = document.createElement('span');
+                tag.className = 'pid-tag';
+                tag.textContent = `P${pid}`;
+                tag.style.color = ColorPalette.getColorForPid(pid);
+                cell.appendChild(tag);
+            }
+
+            const addr = document.createElement('span');
+            addr.className = 'addr';
+            addr.textContent = index.toString().padStart(2, '0');
+
+            const data = document.createElement('span');
+            data.className = 'data';
+            data.textContent = (val !== undefined && val !== null && val !== '') ? val : '··';
+
+            cell.appendChild(addr);
+            cell.appendChild(data);
+            grid.appendChild(cell);
         });
     }
 

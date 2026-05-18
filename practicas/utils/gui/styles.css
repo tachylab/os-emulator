@@ -369,6 +369,71 @@ body {
     font-weight: 600;
 }
 
+.memory-cells-grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 4px;
+    overflow-y: auto;
+    padding: 0.5rem;
+    flex: 1;
+    min-height: 0;
+}
+
+.memory-cell {
+    background: var(--bg-main);
+    border: 1px solid var(--border-dim);
+    padding: 0.35rem 0.2rem;
+    border-radius: 4px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--font-data);
+    font-size: 0.65rem;
+    position: relative;
+    min-height: 48px;
+    transition: all 0.2s ease;
+}
+
+.memory-cell:hover {
+    border-color: var(--border-bright);
+}
+
+.memory-cell .pid-tag {
+    position: absolute;
+    top: 2px;
+    right: 3px;
+    font-size: 0.5rem;
+    font-weight: 800;
+    opacity: 0.85;
+    pointer-events: none;
+}
+
+.memory-cell .addr {
+    font-size: 0.5rem;
+    color: var(--text-muted);
+    position: absolute;
+    bottom: 2px;
+    left: 4px;
+}
+
+.memory-cell .data {
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--text-bright);
+}
+
+.memory-cell.active {
+    border-color: var(--accent);
+    background: var(--accent-dim);
+    box-shadow: inset 0 0 4px var(--accent-dim), 0 0 4px var(--accent-dim);
+    z-index: 1;
+}
+
+.memory-cell.has-data {
+    border-color: var(--accent-dim);
+}
+
 .memory-grid.compact {
     display: flex;
     flex-direction: column;
@@ -754,7 +819,8 @@ body {
     gap: 0.5rem;
 }
 
-.console-tab {
+.console-tab,
+.memory-tab {
     background: transparent;
     border: none;
     color: var(--text-muted);
@@ -765,12 +831,14 @@ body {
     border-radius: 4px;
 }
 
-.console-tab.active {
+.console-tab.active,
+.memory-tab.active {
     color: var(--accent);
     background: var(--accent-dim);
 }
 
-.console-tab:hover:not(.active) {
+.console-tab:hover:not(.active),
+.memory-tab:hover:not(.active) {
     color: var(--text-main);
     background: rgba(255, 255, 255, 0.05);
 }
