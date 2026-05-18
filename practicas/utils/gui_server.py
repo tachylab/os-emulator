@@ -356,14 +356,13 @@ def create_adapter(kernel) -> BaseKernelAdapter:
     elif isinstance(ver_val, int):
         version = ver_val
 
-    if version == 1:
-        return KernelAdapterV1(kernel)
-    elif version == 2:
-        return KernelAdapterV2(kernel)
-    elif version == 3:
-        return KernelAdapterV3(kernel)
-    
-    return BaseKernelAdapter(kernel)
+    adapters = {
+        1: KernelAdapterV1,
+        2: KernelAdapterV2,
+        3: KernelAdapterV3
+    }
+    adapter_cls = adapters.get(version, BaseKernelAdapter)
+    return adapter_cls(kernel)
 
 
 class ThreadedTCPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
@@ -403,39 +402,39 @@ class GUIHandler(http.server.SimpleHTTPRequestHandler):
     def do_POST(self):
         try:
             adapter = create_adapter(_kernel)
-            if self.path == '/api/clock/pause':
-                adapter.pause_clock()
-                self.send_response(204)
-                self.end_headers()
-            elif self.path == '/api/clock/resume':
-                adapter.resume_clock()
-                self.send_response(204)
-                self.end_headers()
-            elif self.path == '/api/clock/step':
-                adapter.step_clock()
-                self.send_response(204)
-                self.end_headers()
-            elif self.path == '/api/console/command':
-                content_length = int(self.headers['Content-Length'])
-                post_data = self.rfile.read(content_length)
-                data = json.loads(post_data)
-                command = data.get('command', '')
-                adapter.execute_command(command)
-                self.send_response(204)
-                self.end_headers()
-            elif self.path == '/api/kernel/scheduler':
-                content_length = int(self.headers['Content-Length'])
-                post_data = self.rfile.read(content_length)
-                data = json.loads(post_data)
-                scheduler_type = data.get('type', '')
-                quantum = data.get('quantum', None)
-                adapter.change_scheduler(scheduler_type, quantum)
+            
+            routes = {
+                '/api/clock/pause': lambda: adapter.pause_clock(),
+                '/api/clock/resume': lambda: adapter.resume_clock(),
+                '/api/clock/step': lambda: adapter.step_clock(),
+                '/api/console/command': lambda: self._handle_console_command(adapter),
+                '/api/kernel/scheduler': lambda: self._handle_kernel_scheduler(adapter)
+            }
+            
+            handler = routes.get(self.path)
+            if handler:
+                handler()
                 self.send_response(204)
                 self.end_headers()
             else:
                 self.send_error(404)
         except (BrokenPipeError, ConnectionResetError):
             pass
+
+    def _handle_console_command(self, adapter):
+        content_length = int(self.headers['Content-Length'])
+        post_data = self.rfile.read(content_length)
+        data = json.loads(post_data)
+        command = data.get('command', '')
+        adapter.execute_command(command)
+
+    def _handle_kernel_scheduler(self, adapter):
+        content_length = int(self.headers['Content-Length'])
+        post_data = self.rfile.read(content_length)
+        data = json.loads(post_data)
+        scheduler_type = data.get('type', '')
+        quantum = data.get('quantum', None)
+        adapter.change_scheduler(scheduler_type, quantum)
 
     def get_system_state(self):
         adapter = create_adapter(_kernel)

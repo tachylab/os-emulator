@@ -445,14 +445,19 @@ class SimulatorApp {
         const currentScrollTop = consoleEl.scrollTop;
 
         consoleEl.innerHTML = '';
+        const rules = [
+            { patterns: ['[OK]', 'success'], color: 'var(--success)' },
+            { patterns: ['[ERROR]', 'fail'], color: 'var(--danger)' },
+            { patterns: ['G01-DOS', 'BIOS'], color: 'var(--accent)' },
+            { patterns: ['[WARN]', 'warning'], color: 'var(--warning)' }
+        ];
+
         lines.forEach(line => {
             const div = document.createElement('div');
-
-            if (line.includes('[OK]') || line.includes('success')) div.style.color = 'var(--success)';
-            else if (line.includes('[ERROR]') || line.includes('fail')) div.style.color = 'var(--danger)';
-            else if (line.includes('G01-DOS') || line.includes('BIOS')) div.style.color = 'var(--accent)';
-            else if (line.includes('[WARN]') || line.includes('warning')) div.style.color = 'var(--warning)';
-
+            const match = rules.find(r => r.patterns.some(p => line.includes(p)));
+            if (match) {
+                div.style.color = match.color;
+            }
             div.textContent = line;
             consoleEl.appendChild(div);
         });
@@ -762,10 +767,10 @@ class SimulatorApp {
         sortedPids.forEach(pid => {
             txt += pid.toString().padEnd(10) + "|";
             history.forEach(entry => {
-                let symbol = "  ";
-                if (entry.running === pid) symbol = "##";
-                else if (entry.ready.includes(pid)) symbol = "..";
-                else if (entry.waiting.includes(pid)) symbol = "WW";
+                const symbol = entry.running === pid ? "##"
+                    : entry.ready.includes(pid) ? ".."
+                        : entry.waiting.includes(pid) ? "WW"
+                            : "  ";
 
                 txt += ` ${symbol.padStart(5)} |`;
             });
