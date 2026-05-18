@@ -4,7 +4,7 @@ class ConsoleHandler(logging.Handler):
     def __init__(self, kernel):
         super().__init__()
         self.kernel = kernel
-        self.output_list = kernel._system_logs
+        self.output_list = kernel.system_logs
 
     def emit(self, record):
         msg = self.format(record)
@@ -14,8 +14,8 @@ class ConsoleHandler(logging.Handler):
         if is_noise:
             has_cpu = self.kernel.running_pcb is not None
             has_ready = len(self.kernel.scheduler.ready_queue_for_frontend()) > 0
-            has_waiting = (len(self.kernel.ioDeviceController._waiting_queue) > 0 or 
-                           self.kernel.ioDeviceController._currentPCB is not None)
+            has_waiting = (len(self.kernel.io_device_controller.waiting_queue) > 0 or
+                           self.kernel.io_device_controller.current_pcb is not None)
             
             if not (has_cpu or has_ready or has_waiting):
                 return # Silence the console if nothing is happening
@@ -27,10 +27,10 @@ class ConsoleHandler(logging.Handler):
 class Shell:
     def __init__(self, kernel):
         self.kernel = kernel
+        self.kernel.console_output = []
+        self.kernel.system_logs = []
         self._programs = {}
         self._batches = {}
-        self.kernel._console_output = []
-        self.kernel._system_logs = []
         self._input_mode = False
         self._input_buffer = []
         self._current_file = None
@@ -46,9 +46,9 @@ class Shell:
         self._batches[batch.name] = batch
 
     def _print(self, msg):
-        self.kernel._console_output.append(msg)
-        if len(self.kernel._console_output) > 100:
-            self.kernel._console_output.pop(0)
+        self.kernel.console_output.append(msg)
+        if len(self.kernel.console_output) > 100:
+            self.kernel.console_output.pop(0)
 
     def execute(self, command_str):
         if self._input_mode:
@@ -94,15 +94,15 @@ class Shell:
             self._print("Available programs: " + ", ".join(self._programs.keys()) + " | Batches: " + ", ".join(self._batches.keys()))
         elif cmd == "ps":
             self._print("PID | State | PC")
-            for pid, pcb in self.kernel.pcb_table._pcbs.items():
+            for pid, pcb in self.kernel.pcb_table.pcbs.items():
                 self._print(f"{pid} | {pcb.state.name} | {pcb.pc}")
         elif cmd == "mem":
             try:
                 from hardware import HARDWARE
                 from tabulate import tabulate
                 memory_size = HARDWARE.memory.size
-                memory_map = self.kernel.loader._memory_map
-                cells = HARDWARE.memory._cells
+                memory_map = self.kernel.loader.memory_map
+                cells = HARDWARE.memory.cells
                 
                 table_data = []
                 for addr in range(memory_size):
@@ -122,7 +122,7 @@ class Shell:
             self.kernel.change_scheduler(sched_type)
             self._print(f"Scheduler changed to: {sched_type}")
         elif cmd == "clear" or cmd == "cls":
-            self.kernel._console_output.clear()
+            self.kernel.console_output.clear()
         elif cmd == "ver":
             self._print(r"  ____  ___  _       ____   ___  ____  ")
             self._print(r" / ___|/ _ \/ |     |  _ \ / _ \/ ___| ")
@@ -135,11 +135,11 @@ class Shell:
             from hardware import HARDWARE
             self._print(f"Current System Tick: {HARDWARE.clock.currentTick}")
         elif cmd == "reset":
-            self.kernel.loader._next_dir_to_load = 0
-            self.kernel.loader._memory_map.clear()
-            self.kernel.pcb_table._pcbs.clear()
-            self.kernel.pcb_table._new_pid = 0
-            self.kernel._gantt_history.clear()
+            self.kernel.loader.next_dir_to_load = 0
+            self.kernel.loader.memory_map.clear()
+            self.kernel.pcb_table.pcbs.clear()
+            self.kernel.pcb_table.new_pid = 0
+            self.kernel.gantt_history.clear()
             self._print("System Reset: Memory and PCB table cleared.")
         elif cmd == "run":
             if len(args) < 1:
@@ -223,7 +223,7 @@ class Shell:
             
             if old in self._programs:
                 self._programs[new] = self._programs.pop(old)
-                self._programs[new]._name = new
+                self._programs[new].name = new
                 self._print(f"Renamed {old} to {new}.")
             else:
                 self._print(f"File not found: {old}")

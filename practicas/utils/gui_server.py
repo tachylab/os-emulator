@@ -10,8 +10,6 @@ from typing import Any
 # Referencia global al kernel
 _kernel: Any = None
 
-
-
 class ThreadedTCPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
     daemon_threads = True
     allow_reuse_address = True
@@ -133,31 +131,31 @@ class GUIHandler(http.server.SimpleHTTPRequestHandler):
                 scheduler_type = type(_kernel.scheduler).__name__
                 if hasattr(_kernel.scheduler, 'ready_queue_for_frontend'):
                     ready_queue = [self.serialize_pcb(pcb) for pcb in _kernel.scheduler.ready_queue_for_frontend()]
-                elif hasattr(_kernel.scheduler, '_ready_queue'):
-                    ready_queue = [self.serialize_pcb(pcb) for pcb in _kernel.scheduler._ready_queue]
+                elif hasattr(_kernel.scheduler, 'ready_queue'):
+                    ready_queue = [self.serialize_pcb(pcb) for pcb in _kernel.scheduler.ready_queue]
             
             if hasattr(_kernel, 'running_pcb') and _kernel.running_pcb:
                 running_pcb = self.serialize_pcb(_kernel.running_pcb)
                 cpu_pid = _kernel.running_pcb.pid
             
-            if hasattr(_kernel, 'ioDeviceController'):
-                if hasattr(_kernel.ioDeviceController, '_currentPCB') and _kernel.ioDeviceController._currentPCB:
+            if hasattr(_kernel, 'io_device_controller'):
+                if hasattr(_kernel.io_device_controller, 'current_pcb') and _kernel.io_device_controller.current_pcb:
                     waiting_queue.append({
-                        "pcb": self.serialize_pcb(_kernel.ioDeviceController._currentPCB),
+                        "pcb": self.serialize_pcb(_kernel.io_device_controller.current_pcb),
                         "instruction": "IO (In Device)"
                     })
-                if hasattr(_kernel.ioDeviceController, '_waiting_queue'):
-                    for pair in _kernel.ioDeviceController._waiting_queue:
+                if hasattr(_kernel.io_device_controller, 'waiting_queue'):
+                    for pair in _kernel.io_device_controller.waiting_queue: # Modificado, antes decía current_pcb
                         waiting_queue.append({
                             "pcb": self.serialize_pcb(pair['pcb']),
                             "instruction": pair['instruction']
                         })
                 
-            if hasattr(_kernel, 'pcb_table') and hasattr(_kernel.pcb_table, '_pcbs'):
-                pcb_table = [self.serialize_pcb(pcb) for pid, pcb in _kernel.pcb_table._pcbs.items()]
+            if hasattr(_kernel, 'pcb_table') and hasattr(_kernel.pcb_table, 'pcbs'):
+                pcb_table = [self.serialize_pcb(pcb) for pid, pcb in _kernel.pcb_table.pcbs.items()]
                 
-            if hasattr(_kernel, 'loader') and hasattr(_kernel.loader, '_memory_map'):
-                memory_map = getattr(_kernel.loader, '_memory_map', {})
+            if hasattr(_kernel, 'loader') and hasattr(_kernel.loader, 'memory_map'):
+                memory_map = getattr(_kernel.loader, 'memory_map', {})
             
             gantt_history = getattr(_kernel, 'gantt_history', [])
             console_output = getattr(_kernel, 'console_output', [])
