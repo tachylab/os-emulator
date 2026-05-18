@@ -10,9 +10,366 @@ from typing import Any
 # Referencia global al kernel
 _kernel: Any = None
 
+def serialize_pcb(pcb):
+    if not pcb:
+        return None
+    pid = getattr(pcb, 'pid', -1)
+    base_dir = getattr(pcb, 'base_dir', 0)
+    pc = getattr(pcb, 'pc', 0)
+    state = getattr(pcb, 'state', None)
+    state_str = state.name if state and hasattr(state, 'name') else str(state)
+    return {
+        "pid": pid,
+        "base_dir": base_dir,
+        "pc": pc,
+        "state": state_str
+    }
+
+class BaseKernelAdapter:
+    def __init__(self, kernel):
+        self.kernel = kernel
+
+    def get_version(self) -> int:
+        return 1
+
+    def get_hardware_info(self) -> dict:
+        memory_cells = getattr(HARDWARE.memory, '_cells', [])
+        cpu_pc = getattr(HARDWARE.cpu, 'pc', -1)
+        
+        physical_pc = cpu_pc
+        device_idle = True
+        device_id = "-"
+        mmu_base = 0
+        quantum = 0
+        cpu_pid = -1
+
+        return {
+            "cpu_pc": cpu_pc,
+            "physical_pc": physical_pc,
+            "memory": memory_cells,
+            "memory_map": {},
+            "mmu_base": mmu_base,
+            "device": {
+                "id": device_id,
+                "idle": device_idle
+            },
+            "cpu": {
+                "pid": cpu_pid
+            },
+            "tick": getattr(HARDWARE.clock, 'currentTick', 0) if hasattr(HARDWARE.clock, 'currentTick') else 0,
+            "quantum": quantum
+        }
+
+    def get_kernel_state(self) -> dict:
+        return {
+            "running_pcb": None,
+            "ready_queue": [],
+            "waiting_queue": [],
+            "pcb_table": [],
+            "scheduler_type": "Unknown",
+            "clock_paused": False,
+            "console_output": [],
+            "system_logs": [],
+            "version": self.get_version(),
+            "input_mode": False,
+            "current_file": ""
+        }
+
+    def get_gantt_history(self) -> list:
+        return []
+
+    def pause_clock(self):
+        pass
+
+    def resume_clock(self):
+        pass
+
+    def step_clock(self):
+        pass
+
+    def execute_command(self, command: str):
+        pass
+
+    def change_scheduler(self, scheduler_type: str, quantum: int | None):
+        pass
+
+
+class NullKernelAdapter(BaseKernelAdapter):
+    pass
+
+
+class KernelAdapterV1(BaseKernelAdapter):
+    def get_version(self) -> int:
+        return 1
+
+
+class KernelAdapterV2(BaseKernelAdapter):
+    def get_version(self) -> int:
+        return 2
+
+    def get_hardware_info(self) -> dict:
+        memory_cells = getattr(HARDWARE.memory, '_cells', [])
+        cpu_pc = getattr(HARDWARE.cpu, 'pc', -1)
+        
+        physical_pc = cpu_pc
+        mmu_base = 0
+        if cpu_pc > -1 and hasattr(HARDWARE, 'mmu'):
+            mmu_base = getattr(HARDWARE.mmu, 'baseDir', 0)
+            physical_pc += mmu_base
+        
+        device_idle = True
+        device_id = "-"
+        if hasattr(HARDWARE, 'ioDevice'):
+            device_idle = HARDWARE.ioDevice.is_idle
+            device_id = HARDWARE.ioDevice.deviceId
+            
+        tick = getattr(HARDWARE.clock, 'currentTick', 0)
+        if not tick and hasattr(HARDWARE.clock, '_currentTick'):
+            tick = HARDWARE.clock._currentTick
+
+        cpu_pid = -1
+        if self.kernel and getattr(self.kernel, 'running_pcb', None):
+            cpu_pid = self.kernel.running_pcb.pid
+
+        quantum = 0
+        if hasattr(HARDWARE, 'timer') and hasattr(HARDWARE.timer, 'quantum'):
+            quantum = HARDWARE.timer.quantum
+
+        return {
+            "cpu_pc": cpu_pc,
+            "physical_pc": physical_pc,
+            "memory": memory_cells,
+            "memory_map": {},
+            "mmu_base": mmu_base,
+            "device": {
+                "id": device_id,
+                "idle": device_idle
+            },
+            "cpu": {
+                "pid": cpu_pid
+            },
+            "tick": tick,
+            "quantum": quantum
+        }
+
+    def get_kernel_state(self) -> dict:
+        running_pcb = serialize_pcb(self.kernel.running_pcb) if getattr(self.kernel, 'running_pcb', None) else None
+        
+        ready_queue = []
+        if hasattr(self.kernel, '_ready_queue'):
+            ready_queue = [serialize_pcb(pcb) for pcb in self.kernel._ready_queue]
+
+        waiting_queue = []
+        controller = getattr(self.kernel, 'ioDeviceController', None)
+        if controller:
+            current_pcb = getattr(controller, '_currentPCB', None)
+            if current_pcb:
+                waiting_queue.append({
+                    "pcb": serialize_pcb(current_pcb),
+                    "instruction": "IO (In Device)"
+                })
+            waiting_q = getattr(controller, '_waiting_queue', [])
+            for pair in waiting_q:
+                waiting_queue.append({
+                    "pcb": serialize_pcb(pair['pcb']),
+                    "instruction": pair['instruction']
+                })
+
+        pcb_table = []
+        p_table = getattr(self.kernel, 'pcb_table', None)
+        if p_table:
+            pcbs = getattr(p_table, '_pcbs', {})
+            pcb_table = [serialize_pcb(pcb) for pcb in pcbs.values()]
+
+        return {
+            "running_pcb": running_pcb,
+            "ready_queue": ready_queue,
+            "waiting_queue": waiting_queue,
+            "pcb_table": pcb_table,
+            "scheduler_type": "Unknown",
+            "clock_paused": False,
+            "console_output": [],
+            "system_logs": [],
+            "version": self.get_version(),
+            "input_mode": False,
+            "current_file": ""
+        }
+
+
+class KernelAdapterV3(BaseKernelAdapter):
+    def get_version(self) -> int:
+        return 3
+
+    def get_hardware_info(self) -> dict:
+        memory_cells = getattr(HARDWARE.memory, '_cells', [])
+        cpu_pc = getattr(HARDWARE.cpu, 'pc', -1)
+        
+        physical_pc = cpu_pc
+        mmu_base = 0
+        if cpu_pc > -1 and hasattr(HARDWARE, 'mmu'):
+            mmu_base = getattr(HARDWARE.mmu, 'baseDir', 0)
+            physical_pc += mmu_base
+        
+        device_idle = True
+        device_id = "-"
+        if hasattr(HARDWARE, 'ioDevice'):
+            device_idle = HARDWARE.ioDevice.is_idle
+            device_id = HARDWARE.ioDevice.deviceId
+            
+        tick = getattr(HARDWARE.clock, 'currentTick', 0)
+        
+        cpu_pid = -1
+        if self.kernel and getattr(self.kernel, 'running_pcb', None):
+            cpu_pid = self.kernel.running_pcb.pid
+
+        quantum = 0
+        if hasattr(HARDWARE, 'timer') and hasattr(HARDWARE.timer, 'quantum'):
+            quantum = HARDWARE.timer.quantum
+
+        memory_map = {}
+        loader = getattr(self.kernel, 'loader', None)
+        if loader:
+            memory_map = getattr(loader, 'memory_map', {})
+
+        return {
+            "cpu_pc": cpu_pc,
+            "physical_pc": physical_pc,
+            "memory": memory_cells,
+            "memory_map": memory_map,
+            "mmu_base": mmu_base,
+            "device": {
+                "id": device_id,
+                "idle": device_idle
+            },
+            "cpu": {
+                "pid": cpu_pid
+            },
+            "tick": tick,
+            "quantum": quantum
+        }
+
+    def get_kernel_state(self) -> dict:
+        running_pcb = serialize_pcb(self.kernel.running_pcb) if getattr(self.kernel, 'running_pcb', None) else None
+        
+        ready_queue = []
+        scheduler = getattr(self.kernel, 'scheduler', None)
+        if scheduler:
+            if hasattr(scheduler, 'ready_queue_for_frontend'):
+                ready_queue = [serialize_pcb(pcb) for pcb in scheduler.ready_queue_for_frontend()]
+            elif hasattr(scheduler, 'ready_queue'):
+                ready_queue = [serialize_pcb(pcb) for pcb in scheduler.ready_queue]
+
+        waiting_queue = []
+        controller = getattr(self.kernel, 'io_device_controller', None)
+        if controller:
+            current_pcb = getattr(controller, 'current_pcb', None)
+            if current_pcb:
+                waiting_queue.append({
+                    "pcb": serialize_pcb(current_pcb),
+                    "instruction": "IO (In Device)"
+                })
+            waiting_q = getattr(controller, 'waiting_queue', [])
+            for pair in waiting_q:
+                waiting_queue.append({
+                    "pcb": serialize_pcb(pair['pcb']),
+                    "instruction": pair['instruction']
+                })
+
+        pcb_table = []
+        p_table = getattr(self.kernel, 'pcb_table', None)
+        if p_table:
+            pcbs = getattr(p_table, 'pcbs', {})
+            pcb_table = [serialize_pcb(pcb) for pcb in pcbs.values()]
+
+        scheduler_type = "Unknown"
+        if scheduler:
+            scheduler_type = type(scheduler).__name__
+
+        clock_paused = False
+        simulation = getattr(self.kernel, 'simulation', None)
+        if simulation:
+            clock_paused = getattr(simulation, 'clock_paused', False)
+
+        console_output = getattr(self.kernel, 'console_output', [])
+        system_logs = getattr(self.kernel, 'system_logs', [])
+
+        input_mode = False
+        current_file = ""
+        shell = getattr(self.kernel, 'shell', None)
+        if shell:
+            input_mode = getattr(shell, '_input_mode', False)
+            current_file = getattr(shell, '_current_file', "")
+
+        return {
+            "running_pcb": running_pcb,
+            "ready_queue": ready_queue,
+            "waiting_queue": waiting_queue,
+            "pcb_table": pcb_table,
+            "scheduler_type": scheduler_type,
+            "clock_paused": clock_paused,
+            "console_output": console_output,
+            "system_logs": system_logs,
+            "version": self.get_version(),
+            "input_mode": input_mode,
+            "current_file": current_file
+        }
+
+    def get_gantt_history(self) -> list:
+        return getattr(self.kernel, 'gantt_history', [])
+
+    def pause_clock(self):
+        simulation = getattr(self.kernel, 'simulation', None)
+        if simulation:
+            simulation.pause()
+
+    def resume_clock(self):
+        simulation = getattr(self.kernel, 'simulation', None)
+        if simulation:
+            simulation.unpause()
+
+    def step_clock(self):
+        simulation = getattr(self.kernel, 'simulation', None)
+        if simulation:
+            simulation.step()
+
+    def execute_command(self, command: str):
+        shell = getattr(self.kernel, 'shell', None)
+        if shell:
+            shell.execute(command)
+
+    def change_scheduler(self, scheduler_type: str, quantum: int | None):
+        if hasattr(self.kernel, 'change_scheduler'):
+            self.kernel.change_scheduler(scheduler_type, quantum)
+
+
+def create_adapter(kernel) -> BaseKernelAdapter:
+    if not kernel:
+        return NullKernelAdapter(None)
+    
+    version = 1
+    ver_val = getattr(kernel, 'version', 1)
+    if callable(ver_val):
+        try:
+            version = ver_val()
+        except Exception:
+            version = 1
+    elif isinstance(ver_val, int):
+        version = ver_val
+
+    if version == 1:
+        return KernelAdapterV1(kernel)
+    elif version == 2:
+        return KernelAdapterV2(kernel)
+    elif version == 3:
+        return KernelAdapterV3(kernel)
+    
+    return BaseKernelAdapter(kernel)
+
+
 class ThreadedTCPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
     daemon_threads = True
     allow_reuse_address = True
+
 
 class GUIHandler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
@@ -45,19 +402,17 @@ class GUIHandler(http.server.SimpleHTTPRequestHandler):
 
     def do_POST(self):
         try:
+            adapter = create_adapter(_kernel)
             if self.path == '/api/clock/pause':
-                if _kernel and hasattr(_kernel, 'simulation'):
-                    _kernel.simulation.pause()
+                adapter.pause_clock()
                 self.send_response(204)
                 self.end_headers()
             elif self.path == '/api/clock/resume':
-                if _kernel and hasattr(_kernel, 'simulation'):
-                    _kernel.simulation.unpause()
+                adapter.resume_clock()
                 self.send_response(204)
                 self.end_headers()
             elif self.path == '/api/clock/step':
-                if _kernel and hasattr(_kernel, 'simulation'):
-                    _kernel.simulation.step()
+                adapter.step_clock()
                 self.send_response(204)
                 self.end_headers()
             elif self.path == '/api/console/command':
@@ -65,8 +420,7 @@ class GUIHandler(http.server.SimpleHTTPRequestHandler):
                 post_data = self.rfile.read(content_length)
                 data = json.loads(post_data)
                 command = data.get('command', '')
-                if _kernel and hasattr(_kernel, 'shell'):
-                    _kernel.shell.execute(command)
+                adapter.execute_command(command)
                 self.send_response(204)
                 self.end_headers()
             elif self.path == '/api/kernel/scheduler':
@@ -75,8 +429,7 @@ class GUIHandler(http.server.SimpleHTTPRequestHandler):
                 data = json.loads(post_data)
                 scheduler_type = data.get('type', '')
                 quantum = data.get('quantum', None)
-                if _kernel and hasattr(_kernel, 'change_scheduler'):
-                    _kernel.change_scheduler(scheduler_type, quantum)
+                adapter.change_scheduler(scheduler_type, quantum)
                 self.send_response(204)
                 self.end_headers()
             else:
@@ -85,128 +438,13 @@ class GUIHandler(http.server.SimpleHTTPRequestHandler):
             pass
 
     def get_system_state(self):
-        # Serializa el hardware
-        memory_cells = getattr(HARDWARE.memory, '_cells', [])
-        cpu_pc = getattr(HARDWARE.cpu, 'pc', -1)
-        
-        physical_pc = cpu_pc
-        if cpu_pc > -1 and hasattr(HARDWARE, 'mmu'):
-            physical_pc += getattr(HARDWARE.mmu, 'baseDir', 0)
-        
-        device_idle = True
-        device_id = "-"
-        if hasattr(HARDWARE, 'ioDevice'):
-            device_idle = HARDWARE.ioDevice.is_idle
-            device_id = HARDWARE.ioDevice.deviceId
-            
-        tick = getattr(HARDWARE.clock, 'currentTick', 0)
-        
-        mmu_base = 0
-        if hasattr(HARDWARE, 'mmu'):
-            mmu_base = getattr(HARDWARE.mmu, 'baseDir', 0)
-
-        # Serializa el kernel
-        running_pcb = None
-        ready_queue = []
-        waiting_queue = []
-        pcb_table = []
-        
-        scheduler_type = "Unknown"
-        clock_paused = False
-        memory_map = {}
-        cpu_pid = -1
-        kernel_version = 1
-        input_mode = False
-        current_file = ""
-        
-        if _kernel:
-            kernel_version = getattr(_kernel, 'version', 1)
-            if hasattr(_kernel, 'shell'):
-                input_mode = getattr(_kernel.shell, '_input_mode', False)
-                current_file = getattr(_kernel.shell, '_current_file', "")
-
-            if hasattr(_kernel, 'simulation'):
-                clock_paused = getattr(_kernel.simulation, 'clock_paused', False)
-                
-            if hasattr(_kernel, 'scheduler') and _kernel.scheduler:
-                scheduler_type = type(_kernel.scheduler).__name__
-                if hasattr(_kernel.scheduler, 'ready_queue_for_frontend'):
-                    ready_queue = [self.serialize_pcb(pcb) for pcb in _kernel.scheduler.ready_queue_for_frontend()]
-                elif hasattr(_kernel.scheduler, 'ready_queue'):
-                    ready_queue = [self.serialize_pcb(pcb) for pcb in _kernel.scheduler.ready_queue]
-            
-            if hasattr(_kernel, 'running_pcb') and _kernel.running_pcb:
-                running_pcb = self.serialize_pcb(_kernel.running_pcb)
-                cpu_pid = _kernel.running_pcb.pid
-            
-            if hasattr(_kernel, 'io_device_controller'):
-                if hasattr(_kernel.io_device_controller, 'current_pcb') and _kernel.io_device_controller.current_pcb:
-                    waiting_queue.append({
-                        "pcb": self.serialize_pcb(_kernel.io_device_controller.current_pcb),
-                        "instruction": "IO (In Device)"
-                    })
-                if hasattr(_kernel.io_device_controller, 'waiting_queue'):
-                    for pair in _kernel.io_device_controller.waiting_queue: # Modificado, antes decía current_pcb
-                        waiting_queue.append({
-                            "pcb": self.serialize_pcb(pair['pcb']),
-                            "instruction": pair['instruction']
-                        })
-                
-            if hasattr(_kernel, 'pcb_table') and hasattr(_kernel.pcb_table, 'pcbs'):
-                pcb_table = [self.serialize_pcb(pcb) for pid, pcb in _kernel.pcb_table.pcbs.items()]
-                
-            if hasattr(_kernel, 'loader') and hasattr(_kernel.loader, 'memory_map'):
-                memory_map = getattr(_kernel.loader, 'memory_map', {})
-            
-            gantt_history = getattr(_kernel, 'gantt_history', [])
-            console_output = getattr(_kernel, 'console_output', [])
-            system_logs = getattr(_kernel, 'system_logs', [])
-            
-        quantum = 0
-        if hasattr(HARDWARE, 'timer') and hasattr(HARDWARE.timer, 'quantum'):
-            quantum = HARDWARE.timer.quantum
-
+        adapter = create_adapter(_kernel)
         return {
-            "hardware": {
-                "cpu_pc": cpu_pc,
-                "physical_pc": physical_pc,
-                "memory": memory_cells,
-                "memory_map": memory_map,
-                "mmu_base": mmu_base,
-                "device": {
-                    "id": device_id,
-                    "idle": device_idle
-                },
-                "cpu": {
-                    "pid": cpu_pid
-                },
-                "tick": tick,
-                "quantum": quantum
-            },
-            "kernel": {
-                "running_pcb": running_pcb,
-                "ready_queue": ready_queue,
-                "waiting_queue": waiting_queue,
-                "pcb_table": pcb_table,
-                "scheduler_type": scheduler_type,
-                "clock_paused": clock_paused,
-                "console_output": console_output,
-                "system_logs": system_logs,
-                "version": kernel_version,
-                "input_mode": input_mode,
-                "current_file": current_file
-            },
-            "gantt_history": gantt_history
+            "hardware": adapter.get_hardware_info(),
+            "kernel": adapter.get_kernel_state(),
+            "gantt_history": adapter.get_gantt_history()
         }
 
-    @staticmethod
-    def serialize_pcb(pcb):
-        return {
-            "pid": pcb.pid,
-            "base_dir": pcb.base_dir,
-            "pc": pcb.pc,
-            "state": pcb.state.name
-        }
 
 def start_server(kernel, port=8000):
     global _kernel
@@ -219,6 +457,7 @@ def start_server(kernel, port=8000):
     # webbrowser.open(f"http://localhost:{port}")
     
     httpd.serve_forever()
+
 
 def run_in_background(kernel, port=8000):
     thread = threading.Thread(target=start_server, args=(kernel, port), daemon=True)
