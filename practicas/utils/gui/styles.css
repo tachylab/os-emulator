@@ -621,7 +621,7 @@ body {
     display: flex;
     justify-content: space-between;
     align-items: baseline;
-    margin-bottom: 0.5rem;
+    margin-bottom: 0.2rem;
 }
 
 .gantt-card.compact {

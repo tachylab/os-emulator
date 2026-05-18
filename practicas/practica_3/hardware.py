@@ -145,6 +145,10 @@ class Memory():
     def size(self):
         return self._size
 
+    @property
+    def cells(self):
+        return self._cells
+
     def __repr__(self):
         return tabulate(enumerate(self._cells), tablefmt='psql')
         ##return "Memoria = {mem}".format(mem=self._cells)
