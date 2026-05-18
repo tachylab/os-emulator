@@ -13,7 +13,7 @@ import threading
 
 ####################################################################################################################################################
 
-class StatePCB(Enum):
+class StatePCB(Enum): # Son los diferentes estados de un proceso. Se utiliza en el atributo 'state' del PCB.
     NEW = auto()
     READY = auto()
     RUNNING = auto()
@@ -22,124 +22,126 @@ class StatePCB(Enum):
 
 ####################################################################################################################################################
 
-class PCB:
+class PCB: # Es el PCB de un proceso.
 
     def __init__(self, pid, base_dir, priority):
-        self._priority = priority
-        self.verify_priority()
-        self._pid = pid
-        self._pc = 0
-        self._base_dir = base_dir
-        self._state = StatePCB.NEW
-        self._rq_entry_tick = None
+        # Se valida que la prioridad dada para instanciar el PCB se encuentra dentro del rango válido definido.
+        if priority < 0 or priority > 4:
+            raise ValueError("La prioridad debe ser un valor entre 0 y 4.")
+
+        # Se asignan los valores necesarios a los atributos del PCB para su instanciación.
+        self._pid = pid                     # Es el identificador único del proceso.
+        self._pc = 0                        # Es la dirección lógica de memoria de la próxima instrucción a ejecutar que tiene el PCB.
+        self._priority = priority           # Es la prioridad que tiene el PCB (usado principalmente en los Schedulers con prioridad).
+        self._base_dir = base_dir           # Es la dirección física de la primera instrucción almacenada del proceso asociado al PCB.
+        self._state = StatePCB.NEW          # Es el estado en el que se encuentra el PCB.
+        self._rq_entry_tick = None          # Es el tick en el que el PCB entró en la Ready Queue.
 
     @property
-    def pid(self):
+    def pid(self): # Describe el número de PID que tiene el PCB.
         return self._pid
 
     @property
-    def base_dir(self):
+    def base_dir(self): # Describe la dirección base que tiene el PCB.
         return self._base_dir
 
     @property
-    def pc(self):
+    def pc(self): # Describe el PC que tiene el PCB.
         return self._pc
 
     @pc.setter
-    def pc(self, new_pc):
+    def pc(self, new_pc): # Asigna un nuevo PC al PCB mediante el valor dado por parámetro.
         self._pc = new_pc
 
     @property
-    def state(self):
+    def state(self): # Describe el estado en el que se encuentra el PCB.
         return self._state
 
     @state.setter
-    def state(self, new_state):
+    def state(self, new_state): # Asigna un nuevo estado al PCB mediante el valor dado por parámetro.
         self._state = new_state
 
     @property
-    def priority(self):
+    def priority(self): # Describe la prioridad que tiene el PCB.
         return self._priority
 
     @property
-    def rq_entry_tick(self):
+    def rq_entry_tick(self): # Describe el número de tick en el que el PCB ingresó a la Ready Queue. Fundamental para el aging.
         return self._rq_entry_tick
 
     @rq_entry_tick.setter
-    def rq_entry_tick(self, tick):
+    def rq_entry_tick(self, tick): # Asigna el número de tick en el que el PCB ingresó a la Ready Queue mediante el valor dado por parámetro.
         self._rq_entry_tick = tick
-
-    def verify_priority(self):
-        if self._priority < 0 or self._priority > 4:
-            raise ValueError("La prioridad debe ser un valor entre 0 y 4.")
 
 ####################################################################################################################################################
 
-class PCBTable:
+class PCBTable: # Es la estructura que almacena todos los PCBs existentes del Kernel.
 
     def __init__(self):
-        self._pcbs = {}
-        self._new_pid = 0
+        # Se asignan los valores necesarios a los atributos de la PCBTable para su instanciación.
+        self._pcbs = {}    # Diccionario que almacena los diferentes PCBs existentes, asociando PIDs (claves) con PCBs (valores).
+        self._new_pid = 0  # Es el PID disponible para un nuevo PCB.
 
     @property
-    def pcbs(self):
+    def pcbs(self): # Describe el diccionario que contiene los diferentes PCBs existentes.
         return self._pcbs
 
     @property
-    def new_pid(self):
-        pass # Existe para poder definir el setter.
+    def new_pid(self): # No tiene funcionalidad. Existe únicamente para poder definir el setter.
+        return None
 
     @new_pid.setter
-    def new_pid(self, value):
+    def new_pid(self, value): # Asigna el valor del nuevo PID a la PCBTable mediante el valor dado por parámetro.
         self._new_pid = value
 
-    def get(self, pid):
+    def get(self, pid): # Describe el PCB asociado al PID dado por parámetro.
         return self._pcbs[pid]
 
-    def get_new_pid(self):
+    def get_new_pid(self): # Describe el PID para un nuevo PCB.
         pid = self._new_pid
         self._new_pid += 1
         return pid
 
-    def add(self, pcb):
+    def add(self, pcb): # Añade al diccionario de PCBs el PCB dado por parámetro, asociándolo a su mismo PID.
         self._pcbs[pcb.pid] = pcb
 
-    def remove(self, pid):
+    def remove(self, pid): # Elimina el PID dado por parámetro y su respectivo PCB del diccionario de PCBs.
         self._pcbs.pop(pid)
 
 ####################################################################################################################################################
 
-class Dispatcher:
+class Dispatcher: # Es el encargado de hacer el context switch, guardando el estado del proceso actual y cargando el del próximo a ejecutarse en la CPU.
 
-    def load(self, pcb):
+    def load(self, pcb): # Carga el contexto del proceso asociado al PCB dado por parámetro para poder continuar su ejecución.
         HARDWARE.cpu.pc = pcb.pc
         HARDWARE.mmu.baseDir = pcb.base_dir
 
-    def save(self, pcb):
+    def save(self, pcb): # Guarda el contexto del proceso asociado al PCB dado por parámetro y libera la CPU.
         pcb.pc = HARDWARE.cpu.pc
         HARDWARE.cpu.pc = -1
 
 ####################################################################################################################################################
 
-class Loader:
+class Loader: # Es el encargado de cargar programas en memoria y definir la próxima dirección física disponible de memoria.
 
     def __init__(self):
-        self._next_dir_to_load = 0
-        self._memory_map = {}
+        # Se asignan los valores necesarios a los atributos del Loader para su instanciación.
+        self._next_dir_to_load = 0      # Es la próxima dirección física disponible en memoria para cargar un programa.
+        self._memory_map = {}           # Diccionario que almacena direcciones físicas de memoria asociadas al PCB del proceso perteneciente de la instrucción almacenada.
 
     @property
-    def memory_map(self):
+    def memory_map(self): # Describe el diccionario que contiene las diferentes direcciones físicas de la memoria asociadas al PCB del proceso perteneciente de la instrucción almacenada.
         return self._memory_map
 
     @property
-    def next_dir_to_load(self):
+    def next_dir_to_load(self): # Describe la próxima dirección física disponible en memoria.
         return self._next_dir_to_load
 
     @next_dir_to_load.setter
-    def next_dir_to_load(self, value):
+    def next_dir_to_load(self, value): # Asigna la próxima dirección física disponible en memoria al Loader mediante el valor dado por parámetro.
         self._next_dir_to_load = value
 
-    def load(self, program, pid):
+    def load(self, program, pid): # Carga todas las instrucciones del programa dado de forma secuencial en memoria.
         base_dir = self._next_dir_to_load
         prog_size = len(program.instructions)
 
@@ -151,44 +153,45 @@ class Loader:
 
         return base_dir
 
-    def can_load_program(self, program):
+    def can_load_program(self, program): # Describe si puede cargar el programa dado por parámetro en la memoria.
         return (self._next_dir_to_load + len(program.instructions)) <= HARDWARE.memory.size
 
 ####################################################################################################################################################
 
-class Program:
+class Program: # Es la entidad pasiva que contiene todas las instrucciones que lo conforman.
 
     def __init__(self, name, instructions):
-        self._name = name
-        self._instructions = self.expand(instructions)
+        # Se asignan los valores necesarios a los atributos del Program para su instanciación.
+        self._name = name                                   # Es el nombre del programa.
+        self._instructions = self.expand(instructions)      # Es la lista de las instrucciones del programa.
 
     @property
-    def name(self):
+    def name(self): # Describe el nombre del programa.
         return self._name
 
     @name.setter
-    def name(self, value):
+    def name(self, value): # Asigna un nuevo nombre al programa mediante el valor dado.
         self._name = value
 
     @property
-    def instructions(self):
+    def instructions(self): # Describe las instrucciones del programa.
         return self._instructions
 
-    def add_instruction(self, instruction):
+    def add_instruction(self, instruction): # Añade a las instrucciones del programa la instrucción dada por parámetro.
         self._instructions.append(instruction)
 
-    def expand(self, instructions):
+    def expand(self, instructions): # Describe la lista de instrucciones dada después de ser aplanada.
         expanded = []
 
         for i in instructions:
-            if isinstance(i, list):
-                expanded.extend(i) # Is a list of instructions
+            if isinstance(i, list): # Si el elemento actual es una lista, añade todas sus instrucciones a la lista temporal. Si no, lo añade sin más.
+                expanded.extend(i)
             else:
-                expanded.append(i) # A single instr (a String)
+                expanded.append(i)
 
         last = expanded[-1]
 
-        if not ASM.isEXIT(last):
+        if not ASM.isEXIT(last): # Si la última instrucción de la lista temporal no es 'EXIT' la agrega.
             expanded.append(INSTRUCTION_EXIT)
 
         return expanded
@@ -198,37 +201,40 @@ class Program:
 
 ####################################################################################################################################################
 
-class Batch:
+class Batch: # Es la estructura que contiene todos los programas de forma secuencial que lo conforman.
+
     def __init__(self, name):
-        self.name = name
-        self.programs = []
+        # Se asignan los valores necesarios a los atributos del Batch para su instanciación.
+        self.name = name            # Es el nombre que tiene el Batch.
+        self.programs = []          # Es la lista de programas que tiene el Batch.
     
-    def add_program(self, program, tick, priority = 1):
+    def add_program(self, program, tick, priority = 1): # Añade a la lista de programas del Batch el programa dado por parámetro.
         self.programs.append({'program': program, 'tick': tick, 'priority': priority})
 
 ####################################################################################################################################################
 
-class IoDeviceController: # Emulates an Input/Output device controller (driver)
+class IoDeviceController: # Es el encargado de representar al controlador de un dispositivo de Entrada/Salida.
 
     def __init__(self, device):
-        self._device = device
-        self._waiting_queue = []
-        self._current_pcb = None
+        # Se asignan los valores necesarios a los atributos del IoDeviceController para su instanciación.
+        self._device = device           # Es el dispositivo del controlador.
+        self._waiting_queue = []        # Es la lista de espera de quienes quieren acceder al dispositivo del controlador.
+        self._current_pcb = None        # Es el PCB del proceso que
 
     @property
-    def waiting_queue(self):
+    def waiting_queue(self): #
         return self._waiting_queue
 
     @property
-    def current_pcb(self):
+    def current_pcb(self): #
         return self._current_pcb
 
-    def run_operation(self, pcb, instruction):
+    def run_operation(self, pcb, instruction): #
         pair = {'pcb': pcb, 'instruction': instruction}
         self._waiting_queue.append(pair) # append: adds the element at the end of the queue
         self.load_from_waiting_queue_if_apply() # try to send the instruction to hardware's device (if is idle)
 
-    def load_from_waiting_queue_if_apply(self):
+    def load_from_waiting_queue_if_apply(self): #
         if (len(self._waiting_queue) > 0) and self._device.is_idle:
             pair = self._waiting_queue.pop(0) # pop(): extracts (deletes and return) the first element in queue
             pcb = pair['pcb']
@@ -236,13 +242,13 @@ class IoDeviceController: # Emulates an Input/Output device controller (driver)
             self._current_pcb = pcb
             self._device.execute(instruction)
 
-    def get_finished_pcb(self):
+    def get_finished_pcb(self): #
         finished_pcb = self._current_pcb
         self._current_pcb = None
         self.load_from_waiting_queue_if_apply()
         return finished_pcb
 
-    def device_is_idle(self):
+    def device_is_idle(self): #
         return self._device.is_idle
 
     def __repr__(self):
@@ -250,23 +256,24 @@ class IoDeviceController: # Emulates an Input/Output device controller (driver)
 
 ####################################################################################################################################################
 
-class AbstractInterruptionHandler: # Representa a los Handlers de las Interrupciones.
+class AbstractInterruptionHandler: # Es el protocolo común de cada Handlers asociado a cada Interrupción.
 
     def __init__(self, kernel):
-        self._kernel = kernel
+        # Se asignan los valores necesarios a los atributos del AbstractInterruptionHandler.
+        self._kernel = kernel       # Es el Kernel al que pertenece el Handler.
 
     @property
-    def kernel(self):
+    def kernel(self): # Describe el Kernel al que pertenece el Handler.
         return self._kernel
 
-    def execute(self, irq):
+    def execute(self, irq): # Es el comportamiento que tiene el Handler.
         log.logger.error("-- EXECUTE MUST BE OVERRIDDEN in class {classname}".format(classname=self.__class__.__name__))
 
 ####################################################################################################################################################
 
 class KillInterruptionHandler(AbstractInterruptionHandler):
 
-    def execute(self, irq):
+    def execute(self, irq): # Es el comportamiento que tiene el Handler de la interrupción '#KILL'.
         log.logger.info(" Program Finished ")
         running_pcb = self.kernel.running_pcb
         running_pcb.state = StatePCB.TERMINATED
@@ -276,7 +283,7 @@ class KillInterruptionHandler(AbstractInterruptionHandler):
 
 class IoInInterruptionHandler(AbstractInterruptionHandler):
 
-    def execute(self, irq):
+    def execute(self, irq): # Es el comportamiento que tiene el Handler de la interrupción '#IO_IN'.
         operation = irq.parameters
         running_pcb = self.kernel.running_pcb
         self.kernel.io_device_controller.run_operation(running_pcb, operation)
@@ -368,29 +375,30 @@ class StatInterruptionHandler(AbstractInterruptionHandler):
 class AbstractScheduler(ABC): # Es la interfaz que define el protocolo para todos los Schedulers.
 
     def __init__(self, kernel):
-        self._kernel = kernel
+        # Se asignan los valores necesarios a los atributos del AbstractScheduler.
+        self._kernel = kernel       # Es el Kernel al que pertenece el Scheduler.
 
     @abstractmethod
-    def add(self, pcb): # Agrega el PCB dado a la Ready Queue.
+    def add(self, pcb): # Agrega el PCB dado a la Ready Queue del Scheduler.
         pass
 
     @abstractmethod
-    def get_next(self): # Describe el próximo PCB de la Ready Queue.
+    def get_next(self): # Describe el próximo PCB de la Ready Queue del Scheduler.
         pass
 
-    def must_expropiate(self, pcb_in_cpu, pcb_to_add): # Describe si debe expropiar el PCB en CPU en comparación con el PCB a agregar o no.
+    def must_expropiate(self, pcb_in_cpu, pcb_to_add): # Describe si el Scheduler debe expropiar el proceso en CPU comparando el proceso a agregar mediante sus PCBs.
         return False
 
     @abstractmethod
-    def is_empty_ready_queue(self): # Describe si la Ready Queue se encuentra vacía.
+    def is_empty_ready_queue(self): # Describe si la Ready Queue del Scheduler se encuentra vacía.
         pass
 
     @abstractmethod
-    def timeout(self): # Comportamiento que realiza el Scheduler en caso de una excepción de Timeout.
+    def timeout(self): # Comportamiento que realiza el Scheduler en caso de una excepción de '#TIMEOUT'.
         pass
 
     @abstractmethod
-    def ready_queue_for_frontend(self): # Describe la Ready Queue que necesita el Front-End para poder funcionar.
+    def ready_queue_for_frontend(self): # Describe la Ready Queue del Scheduler que necesita el Front-End para poder funcionar.
         pass
 
 ####################################################################################################################################################
@@ -398,26 +406,27 @@ class AbstractScheduler(ABC): # Es la interfaz que define el protocolo para todo
 class FCFSScheduler(AbstractScheduler):
 
     def __init__(self, kernel):
-        super().__init__(kernel)
-        self._ready_queue = []
+        # Se asignan los valores necesarios a los atributos del FCFSScheduler para su instanciación.
+        super().__init__(kernel)    # Es el Kernel al que pertenece el Scheduler.
+        self._ready_queue = []      # Es la Ready Queue que administra el Scheduler.
 
     @override
-    def add(self, pcb): # Agrega el PCB dado al final de la Ready Queue.
+    def add(self, pcb): # Agrega el PCB dado al final de la Ready Queue del Scheduler.
         self._ready_queue.append(pcb)
 
     @override
-    def get_next(self): # Describe y elimina el primer PCB de la Ready Queue.
+    def get_next(self): # Describe y elimina el primer PCB de la Ready Queue del Scheduler.
         return self._ready_queue.pop(0)
 
     @override
-    def is_empty_ready_queue(self): # Describe si la cantidad de PCBs de la Ready Queue es cero.
+    def is_empty_ready_queue(self): # Describe si la Ready Queue del Scheduler se encuentra vacía.
         return len(self._ready_queue) == 0
 
-    def timeout(self): # Comportamiento que realiza el Scheduler en caso de una excepción de Timeout. En este caso, no hace nada.
+    def timeout(self): # Comportamiento que realiza el Scheduler en caso de una excepción de '#TIMEOUT'. En este caso, no hace nada.
         pass
 
     @override
-    def ready_queue_for_frontend(self): # Describe la referencia de la Ready Queue.
+    def ready_queue_for_frontend(self): # Describe la Ready Queue que posee el Scheduler.
         return self._ready_queue
 
 ####################################################################################################################################################
