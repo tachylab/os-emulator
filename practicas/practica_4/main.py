@@ -31,12 +31,12 @@ if __name__ == '__main__':
 
     # Register programs for console use
 
-    kernel.shell.register_program(prg1) # Renombrar a disk.write()
-    kernel.shell.register_program(prg2)
-    kernel.shell.register_program(prg3)
+    kernel.file_system.write("c:/prg1.exe", prg1) # Renombrar a disk.write()?
+    kernel.file_system.write("c:/prg2.exe", prg2)
+    kernel.file_system.write("c:/prg3.exe", prg3)
 
-    batch1 = Batch("practica3")
-    batch1.add_program(prg1, 0, 1)
-    batch1.add_program(prg2, 0, 2)
-    batch1.add_program(prg3, 0, 3)
+    batch1 = Batch("c:/practica3.bat", kernel)
+    batch1.add_program("c:/prg1.exe", 0, 1)
+    batch1.add_program("c:/prg2.exe", 0, 2)
+    batch1.add_program("c:/prg3.exe", 0, 3)
     kernel.shell.register_batch(batch1)

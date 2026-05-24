@@ -60,7 +60,7 @@ class Shell:
             self._print(f"  {len(self._input_buffer)}: {command_str}")
             return
 
-        self._print(f"G01-DOS:\> {command_str}")
+        self._print(f"G01-DOS:> {command_str}")
         parts = command_str.split()
         if not parts:
             return
@@ -143,15 +143,15 @@ class Shell:
             self._print("System Reset: Memory and PCB table cleared.")
         elif cmd == "run":
             if len(args) < 1:
-                self._print("Usage: run <program_or_batch_name> [priority]")
+                self._print("Usage: run <program_or_batch_path> [priority]")
                 return
             name = args[0]
             if name in self._batches:
                 self.kernel.run_batch(self._batches[name])
                 self._print(f"Batch '{name}' started.")
-            elif name in self._programs:
+            elif self.kernel.file_system.contains_program(name):
                 priority = int(args[1]) if len(args) > 1 else 1
-                self.kernel.run(self._programs[name], priority)
+                self.kernel.run(name, priority)
                 self._print(f"Program '{name}' started with priority {priority}.")
             else:
                 self._print(f"Program or Batch not found: {name}")

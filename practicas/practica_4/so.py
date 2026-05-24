@@ -203,13 +203,14 @@ class Program: # Es la entidad pasiva que contiene todas las instrucciones que l
 
 class Batch: # Es la estructura que contiene todos los programas de forma secuencial que lo conforman.
 
-    def __init__(self, name):
+    def __init__(self, name, kernel):
         # Se asignan los valores necesarios a los atributos del Batch para su instanciación.
+        self._kernel = kernel
         self.name = name            # Es el nombre que tiene el Batch.
-        self.programs = []          # Es la lista de programas que tiene el Batch.
+        self.programs = []       # Es la lista de programas que tiene el Batch.
     
-    def add_program(self, program, tick, priority = 1): # Añade a la lista de programas del Batch el programa dado por parámetro.
-        self.programs.append({'program': program, 'tick': tick, 'priority': priority})
+    def add_program(self, path, tick, priority = 1): # Añade a la lista de programas del Batch el programa dado por parámetro.
+        self.programs.append({'program': self._kernel.file_system.read(path), 'tick': tick, 'priority': priority})
 
 ####################################################################################################################################################
 
@@ -306,7 +307,8 @@ class NewInterruptionHandler(AbstractInterruptionHandler):
 
     def execute(self, irq):
         parameters = irq.parameters
-        program = parameters['program']
+        path = parameters['path']
+        program = self.kernel.file_system.read(path)
         priority = parameters['priority']
         loader = self.kernel.loader
 
@@ -509,6 +511,19 @@ class PreemptivePriorityScheduler(NonPreemptivePriorityScheduler):
 
 ####################################################################################################################################################
 
+class FileSystem:
+    def __init__(self):
+        self._programs = {}
+
+    def contains_program(self, path):
+        return path in self._programs
+
+    def write(self, path, program):
+        self._programs[path] = program
+
+    def read(self, path):
+        return self._programs[path]
+
 class Kernel: # Emulates the core of an Operative System
 
     def __init__(self):
@@ -548,6 +563,7 @@ class Kernel: # Emulates the core of an Operative System
         self._version = 3
         self._simulation = SimulationControls(self)
         self._shell = Shell(self)
+        self._file_system = FileSystem()
         self._all_schedulers = {"FCFS" : FCFSScheduler,
                                "Priority" : NonPreemptivePriorityScheduler,
                                "PreemptivePriority" : PreemptivePriorityScheduler,
@@ -607,6 +623,10 @@ class Kernel: # Emulates the core of an Operative System
         return self._shell
 
     @property
+    def file_system(self):
+        return self._file_system
+
+    @property
     def gantt_history(self):
         return self._gantt_history
 
@@ -651,10 +671,10 @@ class Kernel: # Emulates the core of an Operative System
             target_tick = HARDWARE.clock.currentTick + item['tick']
             self.pending_runs.append({'target_tick': target_tick, 'program': item['program'], 'priority': item['priority']})
 
-    def run(self, program, priority): # Emulates a "system call" for programs execution
-        log.logger.info("\n Executing program: {name}".format(name = program.name))
+    def run(self, path, priority): # Emulates a "system call" for programs execution
+        log.logger.info("\n Executing program: {name}".format(name = self.file_system.read(path).name))
         log.logger.info(HARDWARE)
-        parameters = {'program': program, 'priority': priority}
+        parameters = {'path': path, 'priority': priority}
         new_irq = IRQ(NEW_INTERRUPTION_TYPE, parameters)
         HARDWARE.interruptVector.handle(new_irq)
 
