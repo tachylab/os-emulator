@@ -342,6 +342,35 @@ class KernelAdapterV3(BaseKernelAdapter):
             self.kernel.change_scheduler(scheduler_type, quantum)
 
 
+class KernelAdapterV4(KernelAdapterV3):
+    def get_version(self) -> int:
+        return 4
+
+    def get_hardware_info(self) -> dict:
+        info = super().get_hardware_info()
+        cpu_pc = info.get("cpu_pc", -1)
+        
+        if cpu_pc > -1 and hasattr(HARDWARE, 'mmu') and hasattr(HARDWARE.mmu, '_tlb'):
+            frame_size = getattr(HARDWARE.mmu, 'frameSize', 4)
+            page_id = cpu_pc // frame_size
+            offset = cpu_pc % frame_size
+            
+            frame_id = HARDWARE.mmu._tlb.get(page_id)
+            if frame_id is not None:
+                mmu_base = frame_id * frame_size
+                physical_pc = mmu_base + offset
+                info["mmu_base"] = mmu_base
+                info["physical_pc"] = physical_pc
+            else:
+                info["mmu_base"] = 0
+                info["physical_pc"] = -1
+        else:
+            info["mmu_base"] = 0
+            info["physical_pc"] = -1
+            
+        return info
+
+
 def create_adapter(kernel) -> BaseKernelAdapter:
     if not kernel:
         return NullKernelAdapter(None)
@@ -359,7 +388,8 @@ def create_adapter(kernel) -> BaseKernelAdapter:
     adapters = {
         1: KernelAdapterV1,
         2: KernelAdapterV2,
-        3: KernelAdapterV3
+        3: KernelAdapterV3,
+        4: KernelAdapterV4
     }
     adapter_cls = adapters.get(version, BaseKernelAdapter)
     return adapter_cls(kernel)
