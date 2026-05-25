@@ -6,6 +6,9 @@ import log
 from enum import Enum, auto
 from abc import ABC, abstractmethod
 import sys
+
+from practicas.practica_4.hardware import Hardware
+
 sys.path.append('../utils')
 from shell import Shell
 from simulation import SimulationControls
@@ -124,10 +127,11 @@ class Dispatcher: # Es el encargado de hacer el context switch, guardando el est
 
 class Loader: # Es el encargado de cargar programas en memoria y definir la próxima dirección física disponible de memoria.
 
-    def __init__(self):
+    def __init__(self, kernel):
         # Se asignan los valores necesarios a los atributos del Loader para su instanciación.
         self._next_dir_to_load = 0      # Es la próxima dirección física disponible en memoria para cargar un programa.
-        self._memory_map = {}           # Diccionario que almacena direcciones físicas de memoria asociadas al PCB del proceso perteneciente de la instrucción almacenada.
+        self._memory_map = {} # Diccionario que almacena direcciones físicas de memoria asociadas al PCB del proceso perteneciente de la instrucción almacenada.
+        self._kernel = kernel
 
     @property
     def memory_map(self): # Describe el diccionario que contiene las diferentes direcciones físicas de la memoria asociadas al PCB del proceso perteneciente de la instrucción almacenada.
@@ -142,19 +146,30 @@ class Loader: # Es el encargado de cargar programas en memoria y definir la pró
         self._next_dir_to_load = value
 
     def load(self, program, pid): # Carga todas las instrucciones del programa dado de forma secuencial en memoria.
-        base_dir = self._next_dir_to_load
+        page_table = {}
+        frame_size = HARDWARE.mmu.frameSize
         prog_size = len(program.instructions)
+        needed_frames = self._kernel.memory_manager.needed_frames(prog_size)
+        frames = self._kernel.memory_manager.alloc_frames(needed_frames)
 
-        for index in range(0, prog_size):
-            instruction = program.instructions[index]
-            HARDWARE.memory.write(self._next_dir_to_load, instruction)
-            self._memory_map[self._next_dir_to_load] = pid
-            self._next_dir_to_load += 1
+        for logical_addr in range(0, prog_size):
+            page_id = logical_addr // frame_size # Calcula a qué página pertenece cada instrucción.
+            offset = logical_addr % frame_size # Calcula el offset de cada instrucción dentro de la página
 
-        return base_dir
+            frame_id = frames[page_id] # Busca el frame físico asignado a esta página
+            page_table[page_id] = frame_id # Guardamos la asignación el la page table.
+
+            physical_addr = (frame_id * frame_size) + offset #Calcula la dirección física destino haciendo: (número de frame * tamaño de frame) + offset
+
+            instruction = program.instructions[logical_addr]
+            HARDWARE.memory.write(physical_addr, instruction)
+
+            self.memory_map[physical_addr] = pid
+
+        return page_table
 
     def can_load_program(self, program): # Describe si puede cargar el programa dado por parámetro en la memoria.
-        return (self._next_dir_to_load + len(program.instructions)) <= HARDWARE.memory.size
+        return self._kernel.memory_manager.can_load(len(program.instructions))
 
 ####################################################################################################################################################
 
@@ -208,7 +223,7 @@ class Batch: # Es la estructura que contiene todos los programas de forma secuen
         self._kernel = kernel
         self.name = name            # Es el nombre que tiene el Batch.
         self.programs = []       # Es la lista de programas que tiene el Batch.
-    
+
     def add_program(self, path, tick, priority = 1): # Añade a la lista de programas del Batch el programa dado por parámetro.
         self.programs.append({'program': self._kernel.file_system.read(path), 'tick': tick, 'priority': priority})
 
@@ -341,13 +356,13 @@ class StatInterruptionHandler(AbstractInterruptionHandler):
             for r in runs_to_execute:
                 threading.Thread(target=self.kernel.run, args=(r['program'], r['priority'])).start()
                 self.kernel.pending_runs.remove(r)
-        
+
         running_pid = "Idle"
         if self.kernel.running_pcb:
             running_pid = str(self.kernel.running_pcb.pid)
-            
+
         ready_pids = [str(pcb.pid) for pcb in self.kernel.scheduler.ready_queue_for_frontend()]
-        
+
         waiting_pids = []
         if self.kernel.io_device_controller.current_pcb:
             waiting_pids.append(str(self.kernel.io_device_controller.current_pcb.pid))
@@ -524,6 +539,34 @@ class FileSystem:
     def read(self, path):
         return self._programs[path]
 
+class MemoryManager:
+    def __init__(self):
+        self._frames = []
+        self.initialize_memory()
+
+    def initialize_memory(self):
+        frame_amount = HARDWARE.memory.size() // HARDWARE.mmu.framesize()
+        self._frames = list(range(0, frame_amount))
+
+    def alloc_frames(self, amount):
+        allocated_frames = self._frames[:amount]
+        del self._frames[:amount]
+
+        return allocated_frames
+
+    def free_frames(self, frames_list):
+        self._frames.extend(frames_list)
+
+    def needed_frames(self, amount):
+        needed_amount = amount / HARDWARE.mmu.framesize()
+        if not needed_amount.is_integer():
+            needed_amount = int(needed_amount) + 1
+        return needed_amount
+
+    def can_load(self, amount):
+        return self.needed_frames(amount) <= len(self._frames)
+
+
 class Kernel: # Emulates the core of an Operative System
 
     def __init__(self):
@@ -551,8 +594,10 @@ class Kernel: # Emulates the core of an Operative System
         self._loader = Loader()
         self._pcb_table = PCBTable()
         self._dispatcher = Dispatcher()
+        self._memory_manager = MemoryManager()
         self._scheduler = PreemptivePriorityScheduler(self)
         self._running_pcb = None
+        HARDWARE.mmu.frameSize = 4
 
         # Se instancian los componentes necesarios para el Front-End.
         self._gantt_history = []
@@ -585,6 +630,10 @@ class Kernel: # Emulates the core of an Operative System
     @property
     def dispatcher(self):
         return self._dispatcher
+
+    @property
+    def memory_manager(self):
+        return self._memory_manager
 
     @property
     def running_pcb(self):
@@ -692,7 +741,7 @@ class Kernel: # Emulates the core of an Operative System
 
         if self._scheduler.must_expropiate(old_pcb, pcb_to_add): # Si se puede expropiar tiempo de cpu, se expropia.
             self.dispatcher.save(old_pcb)
-            old_pcb.state = StatePCB.READY 
+            old_pcb.state = StatePCB.READY
             self.context_switch(pcb_to_add)
             self._scheduler.add(old_pcb)
         else: #si no, entonces se carga el pcb en la ready queue
