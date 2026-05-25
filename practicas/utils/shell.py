@@ -1,4 +1,9 @@
 import logging
+from tabulate import tabulate
+from hardware import (
+    HARDWARE, IRQ, KILL_INTERRUPTION_TYPE, 
+    INSTRUCTION_CPU, INSTRUCTION_IO
+)
 
 class ConsoleHandler(logging.Handler):
     def __init__(self, kernel):
@@ -41,6 +46,10 @@ class Shell:
             "dir": self._handle_ls,
             "ps": self._handle_ps,
             "mem": self._handle_mem,
+            "free": self._handle_free,
+            "pt": self._handle_pagetable,
+            "pagetable": self._handle_pagetable,
+            "mmu": self._handle_mmu,
             "scheduler": self._handle_scheduler,
             "clear": self._handle_clear,
             "cls": self._handle_clear,
@@ -118,7 +127,6 @@ class Shell:
         self._print("  KILL <pid>       : Terminate a process")
         self._print("  SCHEDULER <type> : Change scheduler (FCFS, Priority, etc)")     
         self._print("  DIR / LS         : List registered programs")
-        self._print("  MEM              : Show physical memory dump")
         self._print("  WRITE <name>     : Create a program on the fly")
         self._print("  TYPE <name>      : Show program instructions")
         self._print("  DEL <name>       : Delete a program")
@@ -129,6 +137,10 @@ class Shell:
         self._print("  VER              : Show OS version")
         self._print("  TIME             : Show current system tick")
         self._print("  RESET            : Wipe memory and PCB table")
+        self._print("  MEM              : Show physical memory dump")
+        self._print("  FREE             : Show free frames and cells")
+        self._print("  PT <pid>         : Show page table mapping for a process")
+        self._print("  MMU              : Show current MMU TLB translation entries")
         self._print("\n" + "="*40 + "\n")
 
     def _handle_ls(self, args):
@@ -146,8 +158,6 @@ class Shell:
 
     def _handle_mem(self, args):
         try:
-            from hardware import HARDWARE
-            from tabulate import tabulate
             memory_size = HARDWARE.memory.size
             memory_map = self.kernel.loader.memory_map
             cells = HARDWARE.memory.cells
@@ -184,7 +194,6 @@ class Shell:
         self._print("(c) 2026 Grupo 01 - UNQ.")
 
     def _handle_time(self, args):
-        from hardware import HARDWARE
         self._print(f"Current System Tick: {HARDWARE.clock.currentTick}")
 
     def _handle_reset(self, args):
@@ -226,7 +235,6 @@ class Shell:
         try:
             pcb = self.kernel.pcb_table.get(pid)
             if pcb == self.kernel.running_pcb:
-                from hardware import HARDWARE, IRQ, KILL_INTERRUPTION_TYPE
                 killIRQ = IRQ(KILL_INTERRUPTION_TYPE)
                 HARDWARE.interruptVector.handle(killIRQ)
             else:
@@ -351,6 +359,80 @@ class Shell:
             else:
                 self._print(f"File not found: {old}")
 
+    def _handle_free(self, args):
+        try:
+            if self.kernel.version < 4:
+                self._print("Command 'free' only available in version 4+.")
+                return
+            
+            free_frames = self.kernel.memory_manager._frames
+            frame_size = HARDWARE.mmu.frameSize
+            total_free_cells = len(free_frames) * frame_size
+            
+            self._print("\n--- Memory Status (Paging) ---")
+            self._print(f"Frame Size : {frame_size} cells")
+            self._print(f"Free Frames: {len(free_frames)} ({free_frames})")
+            self._print(f"Free Memory: {total_free_cells} cells / {HARDWARE.memory.size} cells")
+            self._print("------------------------------\n")
+        except Exception as e:
+            self._print(f"Error checking free memory: {str(e)}")
+
+    def _handle_pagetable(self, args):
+        if len(args) < 1:
+            self._print("Usage: pt <pid> or pagetable <pid>")
+            return
+        
+        if self.kernel.version < 4:
+            self._print("Command 'pt' only available in version 4+.")
+            return
+            
+        pid_str = args[0]
+        if not pid_str.isdigit():
+            self._print("Error: PID must be a number.")
+            return
+        
+        pid = int(pid_str)
+        try:
+            pcb = self.kernel.pcb_table.get(pid)
+            page_table = getattr(pcb, 'page_table', None)
+            if page_table is None:
+                self._print(f"Error: PCB for PID {pid} has no page table.")
+                return
+                
+            frame_size = HARDWARE.mmu.frameSize
+            table_data = []
+            for page_id, frame_id in page_table.items():
+                physical_base = frame_id * frame_size
+                table_data.append([page_id, frame_id, physical_base])
+            
+            self._print(f"\nPage Table for PID {pid}:")
+            self._print(tabulate(table_data, headers=["Page ID", "Frame ID", "Physical Base"], tablefmt="psql"))
+        except KeyError:
+            self._print(f"Error: Process with PID {pid} not found.")
+        except Exception as e:
+            self._print(f"Error showing page table: {str(e)}")
+
+    def _handle_mmu(self, args):
+        if self.kernel.version < 4:
+            self._print("Command 'mmu' only available in version 4+ (Paging).")
+            return
+            
+        try:
+            frame_size = HARDWARE.mmu.frameSize
+            tlb = getattr(HARDWARE.mmu, '_tlb', {})
+            
+            self._print("\n--- MMU Configuration ---")
+            self._print(f"Frame Size: {frame_size} cells")
+            self._print(f"TLB Entries (Page -> Frame):")
+            if tlb:
+                tlb_data = [[page, frame] for page, frame in tlb.items()]
+                self._print(tabulate(tlb_data, headers=["Page ID", "Frame ID"], tablefmt="psql"))
+            else:
+                self._print("  TLB is empty (no running process).")
+            self._print("-------------------------\n")
+        except Exception as e:
+            self._print(f"Error displaying MMU info: {str(e)}")
+
     def _handle_step(self, args):
         if self.kernel.simulation.clock_paused:
             self.kernel.simulation.step()
@@ -358,7 +440,6 @@ class Shell:
             self._print("Error: System must be paused to step.")
 
     def _finish_writing(self):
-        from hardware import INSTRUCTION_CPU, INSTRUCTION_IO
         from so import Program
         
         instructions = []
