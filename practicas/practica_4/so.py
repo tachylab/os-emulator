@@ -27,7 +27,7 @@ class StatePCB(Enum): # Son los diferentes estados de un proceso. Se utiliza en 
 
 class PCB: # Es el PCB de un proceso.
 
-    def __init__(self, pid, base_dir, priority):
+    def __init__(self, pid, page_table, priority):
         # Se valida que la prioridad dada para instanciar el PCB se encuentra dentro del rango válido definido.
         if priority < 0 or priority > 4:
             raise ValueError("La prioridad debe ser un valor entre 0 y 4.")
@@ -36,17 +36,13 @@ class PCB: # Es el PCB de un proceso.
         self._pid = pid                     # Es el identificador único del proceso.
         self._pc = 0                        # Es la dirección lógica de memoria de la próxima instrucción a ejecutar que tiene el PCB.
         self._priority = priority           # Es la prioridad que tiene el PCB (usado principalmente en los Schedulers con prioridad).
-        self._base_dir = base_dir           # Es la dirección física de la primera instrucción almacenada del proceso asociado al PCB.
         self._state = StatePCB.NEW          # Es el estado en el que se encuentra el PCB.
         self._rq_entry_tick = None          # Es el tick en el que el PCB entró en la Ready Queue.
+        self._page_table = page_table
 
     @property
     def pid(self): # Describe el número de PID que tiene el PCB.
         return self._pid
-
-    @property
-    def base_dir(self): # Describe la dirección base que tiene el PCB.
-        return self._base_dir
 
     @property
     def pc(self): # Describe el PC que tiene el PCB.
@@ -75,6 +71,10 @@ class PCB: # Es el PCB de un proceso.
     @rq_entry_tick.setter
     def rq_entry_tick(self, tick): # Asigna el número de tick en el que el PCB ingresó a la Ready Queue mediante el valor dado por parámetro.
         self._rq_entry_tick = tick
+
+    @property
+    def page_table(self):
+        return self._page_table
 
 ####################################################################################################################################################
 
@@ -117,7 +117,10 @@ class Dispatcher: # Es el encargado de hacer el context switch, guardando el est
 
     def load(self, pcb): # Carga el contexto del proceso asociado al PCB dado por parámetro para poder continuar su ejecución.
         HARDWARE.cpu.pc = pcb.pc
-        HARDWARE.mmu.baseDir = pcb.base_dir
+
+        HARDWARE.mmu.resetTLB()
+        for index in pcb.page_table:
+            HARDWARE.mmu.setPageFrame(index, pcb.page_table[index])
 
     def save(self, pcb): # Guarda el contexto del proceso asociado al PCB dado por parámetro y libera la CPU.
         pcb.pc = HARDWARE.cpu.pc
@@ -293,7 +296,17 @@ class KillInterruptionHandler(AbstractInterruptionHandler):
         log.logger.info(" Program Finished ")
         running_pcb = self.kernel.running_pcb
         running_pcb.state = StatePCB.TERMINATED
+        self._kernel.memory_manager.free_frames(self.extract_frames())
         self.kernel.try_load_next_pcb()
+
+    def extract_frames(self):
+        running_pcb = self.kernel.running_pcb
+        frames = []
+
+        for index in running_pcb.page_table:
+            frames.append(running_pcb.page_table[index])
+
+        return frames
 
 ####################################################################################################################################################
 
@@ -558,10 +571,10 @@ class MemoryManager:
         self._frames.extend(frames_list)
 
     def needed_frames(self, amount):
-        needed_amount = amount / HARDWARE.mmu.framesize()
+        needed_amount = amount / HARDWARE.mmu.frameSize
         if not needed_amount.is_integer():
             needed_amount = int(needed_amount) + 1
-        return needed_amount
+        return int(needed_amount)
 
     def can_load(self, amount):
         return self.needed_frames(amount) <= len(self._frames)
