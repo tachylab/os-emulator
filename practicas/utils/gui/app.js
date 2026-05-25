@@ -529,6 +529,72 @@ class SimulatorApp {
         if (!grid) return;
         grid.innerHTML = '';
 
+        const version = this.state?.kernel?.version || 3;
+        const frameSize = this.state?.hardware?.frame_size || 4;
+
+        if (version >= 4) {
+            const frameAmount = Math.ceil(memoryArray.length / frameSize);
+            const blocks = [];
+
+            for (let f = 0; f < frameAmount; f++) {
+                const start = f * frameSize;
+                const end = Math.min((f + 1) * frameSize, memoryArray.length);
+                const size = end - start;
+
+                let owner = null;
+                for (let i = start; i < end; i++) {
+                    if (memoryMap[i] !== undefined && memoryMap[i] !== null) {
+                        owner = memoryMap[i];
+                        break;
+                    }
+                }
+
+                blocks.push({
+                    start: start,
+                    end: end,
+                    owner: owner,
+                    size: size,
+                    hasPc: (currentPc >= start && currentPc < end),
+                    frameIndex: f
+                });
+            }
+
+            blocks.forEach((b) => {
+                const blockEl = document.createElement('div');
+                blockEl.className = 'memory-block';
+                if (b.owner === undefined || b.owner === null) blockEl.classList.add('free');
+                if (b.hasPc) blockEl.classList.add('active');
+
+                blockEl.style.height = '36px';
+
+                const label = document.createElement('div');
+                label.className = 'block-label';
+
+                if (b.owner !== undefined && b.owner !== null) {
+                    label.innerHTML = `<strong>FRAME ${b.frameIndex}</strong> — <span style="color: ${ColorPalette.getColorForPid(b.owner)}">PID ${b.owner}</span> <span style="font-size: 0.6rem; opacity: 0.7;">(${b.size} cells)</span>`;
+                } else {
+                    label.innerHTML = `<strong>FRAME ${b.frameIndex}</strong> — <span class="free-text">FREE</span>`;
+                }
+
+                const addrStart = document.createElement('span');
+                addrStart.className = 'block-addr start';
+                addrStart.textContent = `${b.start}`;
+
+                blockEl.appendChild(addrStart);
+                blockEl.appendChild(label);
+
+                if (b.hasPc) {
+                    const pcMarker = document.createElement('div');
+                    pcMarker.className = 'pc-marker';
+                    pcMarker.textContent = '➤ PC';
+                    blockEl.appendChild(pcMarker);
+                }
+
+                grid.appendChild(blockEl);
+            });
+            return;
+        }
+
         const blocks = [];
         let currentStart = 0;
         let currentOwner = memoryMap[0];
@@ -598,6 +664,9 @@ class SimulatorApp {
         if (!grid) return;
         grid.innerHTML = '';
 
+        const version = this.state?.kernel?.version || 3;
+        const frameSize = this.state?.hardware?.frame_size || 4;
+
         memoryArray.forEach((val, index) => {
             const cell = document.createElement('div');
             cell.className = 'memory-cell';
@@ -619,7 +688,13 @@ class SimulatorApp {
 
             const addr = document.createElement('span');
             addr.className = 'addr';
-            addr.textContent = index.toString().padStart(2, '0');
+
+            if (version >= 4) {
+                const frameId = Math.floor(index / frameSize);
+                addr.textContent = `${index.toString().padStart(2, '0')} (F${frameId})`;
+            } else {
+                addr.textContent = index.toString().padStart(2, '0');
+            }
 
             const data = document.createElement('span');
             data.className = 'data';
