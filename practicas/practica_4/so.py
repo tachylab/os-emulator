@@ -228,7 +228,7 @@ class Batch: # Es la estructura que contiene todos los programas de forma secuen
         self.programs = []       # Es la lista de programas que tiene el Batch.
 
     def add_program(self, path, tick, priority = 1): # Añade a la lista de programas del Batch el programa dado por parámetro.
-        self.programs.append({'program': self._kernel.file_system.read(path), 'tick': tick, 'priority': priority})
+        self.programs.append({'program': path, 'tick': tick, 'priority': priority})
 
 ####################################################################################################################################################
 
