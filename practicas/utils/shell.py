@@ -216,14 +216,17 @@ class Shell:
             if self.kernel.file_system.contains_program(name):
                 priority = int(args[1]) if len(args) > 1 else 1
                 self.kernel.run(name, priority)
-                self._print(f"Program '{name}' started with priority {priority}.")
             else:
                 self._print(f"Program or Batch not found: {name}")
         else:
             if name in self._programs:
                 priority = int(args[1]) if len(args) > 1 else 1
-                self.kernel.run(self._programs[name], priority)
-                self._print(f"Program '{name}' started with priority {priority}.")
+                program = self._programs[name]
+                if self.kernel.loader.can_load_program(program):
+                    self._print(f"Program '{name}' started with priority {priority}.")
+                    self.kernel.run(program, priority)
+                else:
+                    self._print(f"Cannot load program {program.name}: Memory Full!")
             else:
                 self._print(f"Program or Batch not found: {name}")
 

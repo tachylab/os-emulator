@@ -346,8 +346,13 @@ class NewInterruptionHandler(AbstractInterruptionHandler):
             pcb = PCB(pid, loader.load(program, pid), priority)
             pcb_table.add(pcb)
             self.kernel.add_to_running_if_idle(pcb)
+            msg = f"Program '{path}' started with priority {priority}."
+            log.logger.info(msg)
+            self.kernel.shell._print(msg)
         else:
-            log.logger.error(f"Cannot load program {program.name}: Memory Full!")
+            msg = f"Cannot load program {program.name}: Memory Full!"
+            log.logger.error(msg)
+            self.kernel.shell._print(msg)
 
 ####################################################################################################################################################
 
