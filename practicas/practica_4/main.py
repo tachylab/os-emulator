@@ -12,6 +12,7 @@ if __name__ == '__main__':
 
     # Setup our hardware and set memory size to 25 "cells"
     HARDWARE.setup(25)
+    HARDWARE.mmu.frameSize = 4
 
     # Switch on computer
     HARDWARE.switchOn()

@@ -545,7 +545,7 @@ class MemoryManager:
         self.initialize_memory()
 
     def initialize_memory(self):
-        frame_amount = HARDWARE.memory.size() // HARDWARE.mmu.framesize()
+        frame_amount = HARDWARE.memory.size // HARDWARE.mmu.frameSize
         self._frames = list(range(0, frame_amount))
 
     def alloc_frames(self, amount):
@@ -591,13 +591,12 @@ class Kernel: # Emulates the core of an Operative System
 
         # Se instancian los componentes que utiliza el Kernel.
         self._io_device_controller = IoDeviceController(HARDWARE.ioDevice)
-        self._loader = Loader()
+        self._loader = Loader(self)
         self._pcb_table = PCBTable()
         self._dispatcher = Dispatcher()
         self._memory_manager = MemoryManager()
         self._scheduler = PreemptivePriorityScheduler(self)
         self._running_pcb = None
-        HARDWARE.mmu.frameSize = 4
 
         # Se instancian los componentes necesarios para el Front-End.
         self._gantt_history = []
