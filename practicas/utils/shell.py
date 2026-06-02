@@ -68,7 +68,7 @@ class Shell:
             "erase": self._handle_del,
             "ren": self._handle_rename,
             "rename": self._handle_rename,
-            "step": self._handle_step,
+            "step": self._handle_step
         }
 
         handler = ConsoleHandler(self.kernel)
@@ -160,7 +160,7 @@ class Shell:
         try:
             memory_size = HARDWARE.memory.size
             memory_map = self.kernel.loader.memory_map
-            cells = HARDWARE.memory.cells
+            cells = HARDWARE.memory._cells
             
             table_data = []
             for addr in range(memory_size):
