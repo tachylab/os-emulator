@@ -196,57 +196,18 @@ class KernelAdapterV2(BaseKernelAdapter):
         }
 
 
-class KernelAdapterV3(BaseKernelAdapter):
+class KernelAdapterV3(KernelAdapterV2):
     def get_version(self) -> int:
         return 3
 
     def get_hardware_info(self) -> dict:
-        memory_cells = getattr(HARDWARE.memory, '_cells', [])
-        cpu_pc = getattr(HARDWARE.cpu, 'pc', -1)
-        
-        physical_pc = cpu_pc
-        mmu_base = 0
-        if cpu_pc > -1 and hasattr(HARDWARE, 'mmu'):
-            mmu_base = getattr(HARDWARE.mmu, 'baseDir', 0)
-            physical_pc += mmu_base
-        
-        device_idle = True
-        device_id = "-"
-        if hasattr(HARDWARE, 'ioDevice'):
-            device_idle = HARDWARE.ioDevice.is_idle
-            device_id = HARDWARE.ioDevice.deviceId
-            
-        tick = getattr(HARDWARE.clock, 'currentTick', 0)
-        
-        cpu_pid = -1
-        if self.kernel and getattr(self.kernel, 'running_pcb', None):
-            cpu_pid = self.kernel.running_pcb.pid
-
-        quantum = 0
-        if hasattr(HARDWARE, 'timer') and hasattr(HARDWARE.timer, 'quantum'):
-            quantum = HARDWARE.timer.quantum
-
+        info = super().get_hardware_info()
         memory_map = {}
         loader = getattr(self.kernel, 'loader', None)
         if loader:
             memory_map = getattr(loader, 'memory_map', {})
-
-        return {
-            "cpu_pc": cpu_pc,
-            "physical_pc": physical_pc,
-            "memory": memory_cells,
-            "memory_map": memory_map,
-            "mmu_base": mmu_base,
-            "device": {
-                "id": device_id,
-                "idle": device_idle
-            },
-            "cpu": {
-                "pid": cpu_pid
-            },
-            "tick": tick,
-            "quantum": quantum
-        }
+        info["memory_map"] = memory_map
+        return info
 
     def get_kernel_state(self) -> dict:
         running_pcb = serialize_pcb(self.kernel.running_pcb) if getattr(self.kernel, 'running_pcb', None) else None
@@ -371,6 +332,11 @@ class KernelAdapterV4(KernelAdapterV3):
         return info
 
 
+class KernelAdapterV5(KernelAdapterV4):
+    def get_version(self) -> int:
+        return 5
+
+
 def create_adapter(kernel) -> BaseKernelAdapter:
     if not kernel:
         return NullKernelAdapter(None)
@@ -389,7 +355,8 @@ def create_adapter(kernel) -> BaseKernelAdapter:
         1: KernelAdapterV1,
         2: KernelAdapterV2,
         3: KernelAdapterV3,
-        4: KernelAdapterV4
+        4: KernelAdapterV4,
+        5: KernelAdapterV5
     }
     adapter_cls = adapters.get(version, BaseKernelAdapter)
     return adapter_cls(kernel)

@@ -627,7 +627,7 @@ class Kernel: # Simula el núcleo de un sistema operativo.
         self._console_output = []
         self._system_logs = []
         self._pending_runs = []
-        self._version = 4
+        self._version = 5
         self._simulation = SimulationControls(self)
         self._shell = Shell(self)
         self._file_system = FileSystem()
