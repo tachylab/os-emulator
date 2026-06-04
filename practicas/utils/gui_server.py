@@ -420,6 +420,22 @@ class GUIHandler(http.server.SimpleHTTPRequestHandler):
                 self.end_headers()
                 
                 self.wfile.write(response_data)
+            elif self.path == '/api/gantt/export':
+                adapter = create_adapter(_kernel)
+                gantt_history = adapter.get_gantt_history()
+                scheduler_type = adapter.get_kernel_state().get("scheduler_type", "Unknown")
+                
+                from gantt_reporter import GanttReporter
+                report = GanttReporter.generate_report(gantt_history, scheduler_type)
+                response_data = report.encode('utf-8')
+                
+                self.send_response(200)
+                self.send_header('Content-type', 'text/plain; charset=utf-8')
+                self.send_header('Content-Disposition', 'attachment; filename="gantt.txt"')
+                self.send_header('Content-Length', len(response_data))
+                self.end_headers()
+                
+                self.wfile.write(response_data)
             else:
                 super().do_GET()
         except Exception as e:

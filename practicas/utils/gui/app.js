@@ -96,6 +96,18 @@ class SimulatorApp {
     init() {
         this.cacheDOMElements();
         this.bindEvents();
+
+        if (typeof GanttManager !== 'undefined') {
+            this.ganttManager = new GanttManager({
+                container: this.dom['gantt-container'],
+                statsTableBody: this.dom['stats-table-body'],
+                statsTableFooter: this.dom['stats-table-footer'],
+                exportBtn: this.dom['export-gantt-btn'],
+                brandTitle: this.dom.brandTitle,
+                schedulerType: this.dom['scheduler-type']
+            });
+        }
+
         this.startUpdateLoop();
     }
 
@@ -128,9 +140,7 @@ class SimulatorApp {
             this.dom['step-btn'].addEventListener('click', () => this.stepTick());
         }
 
-        if (this.dom['export-gantt-btn']) {
-            this.dom['export-gantt-btn'].addEventListener('click', () => this.exportGanttText());
-        }
+
 
         if (this.dom['console-input']) {
             this.dom['console-input'].addEventListener('keydown', (e) => this.handleConsoleKeydown(e));
@@ -369,9 +379,9 @@ class SimulatorApp {
         this.renderQueue('ready-queue', state.kernel.ready_queue, pcb => `PID ${pcb.pid} (PC: ${pcb.pc})`);
         this.renderQueue('waiting-queue', state.kernel.waiting_queue, item => `PID ${item.pcb.pid} — ${item.instruction}`);
 
-        this.renderGanttChart(state.gantt_history);
-        const stats = this.calculateStats(state.gantt_history);
-        this.renderStatsTable(stats);
+        if (this.ganttManager) {
+            this.ganttManager.update(state.gantt_history);
+        }
 
         this.updateClockUI(state.kernel.clock_paused);
 
@@ -744,250 +754,6 @@ class SimulatorApp {
             ul.appendChild(li);
         });
     }
-
-    renderGanttChart(history) {
-        const container = this.dom['gantt-container'];
-        if (!container) return;
-
-        if (!history || history.length === 0) {
-            container.innerHTML = '';
-            this.lastHistoryLength = 0;
-            return;
-        }
-
-        const MAX_TICKS = 100;
-        const renderHistory = history.length > MAX_TICKS ? history.slice(history.length - MAX_TICKS) : history;
-
-        const pidsSet = new Set();
-        renderHistory.forEach(entry => {
-            if (entry.running !== 'Idle') pidsSet.add(entry.running);
-            entry.ready.forEach(pid => pidsSet.add(pid));
-            entry.waiting.forEach(pid => pidsSet.add(pid));
-        });
-
-        const sortedPids = Array.from(pidsSet).sort((a, b) => parseInt(a) - parseInt(b));
-
-        let tableHtml = '<table class="gantt-table"><thead><tr><th>Process</th>';
-        renderHistory.forEach(entry => {
-            tableHtml += `<th>${entry.tick}</th>`;
-        });
-        tableHtml += '</tr></thead><tbody>';
-
-        sortedPids.forEach(pid => {
-            tableHtml += `<tr><td>${pid}</td>`;
-            renderHistory.forEach(entry => {
-                let cellContent = '';
-                let cellClass = '';
-                let style = '';
-
-                if (entry.running === pid) {
-                    cellContent = 'RUN';
-                    cellClass = 'gantt-running';
-                    style = `color: ${ColorPalette.getColorForPid(pid)}`;
-                } else if (entry.ready.includes(pid)) {
-                    cellContent = 'RDY';
-                    cellClass = 'gantt-ready';
-                } else if (entry.waiting.includes(pid)) {
-                    cellContent = 'WAI';
-                    cellClass = 'gantt-waiting';
-                }
-
-                tableHtml += `<td class="${cellClass}" style="${style}">${cellContent}</td>`;
-            });
-            tableHtml += '</tr>';
-        });
-
-        tableHtml += '<tr class="gantt-separator"><td colspan="' + (renderHistory.length + 1) + '"></td></tr>';
-
-        tableHtml += '<tr><td><strong>READY</strong></td>';
-        renderHistory.forEach(entry => {
-            tableHtml += `<td class="gantt-queue-cell">[${entry.ready.join(',')}]</td>`;
-        });
-        tableHtml += '</tr>';
-
-        tableHtml += '<tr><td><strong>WAITING</strong></td>';
-        renderHistory.forEach(entry => {
-            tableHtml += `<td class="gantt-queue-cell">[${entry.waiting.join(',')}]</td>`;
-        });
-        tableHtml += '</tr>';
-
-        tableHtml += '</tbody></table>';
-        container.innerHTML = tableHtml;
-
-        if (history.length > this.lastHistoryLength) {
-            container.scrollLeft = container.scrollWidth;
-            this.lastHistoryLength = history.length;
-        }
-    }
-
-    calculateStats(history) {
-        if (!history || history.length === 0) return [];
-
-        const statsMap = {}; // pid -> { arrival, lastSeen, waitingTicks }
-
-        history.forEach(entry => {
-            const tick = entry.tick;
-            const activeInTick = new Set();
-
-            if (entry.running !== 'Idle') activeInTick.add(entry.running);
-            entry.ready.forEach(pid => {
-                activeInTick.add(pid);
-                if (!statsMap[pid]) statsMap[pid] = { arrival: tick, lastSeen: tick, waitingTicks: 0 };
-                statsMap[pid].waitingTicks++;
-            });
-            entry.waiting.forEach(pid => activeInTick.add(pid));
-
-            if (entry.running !== 'Idle' && !statsMap[entry.running]) {
-                statsMap[entry.running] = { arrival: tick, lastSeen: tick, waitingTicks: 0 };
-            }
-            entry.waiting.forEach(pid => {
-                if (!statsMap[pid]) statsMap[pid] = { arrival: tick, lastSeen: tick, waitingTicks: 0 };
-            });
-
-            activeInTick.forEach(pid => {
-                if (statsMap[pid]) statsMap[pid].lastSeen = tick;
-            });
-        });
-
-        const stats = Object.keys(statsMap).map(pid => {
-            const s = statsMap[pid];
-            const finish = s.lastSeen + 1;
-            const t = finish - s.arrival;
-            const w = s.waitingTicks;
-            return { pid, arrival: s.arrival, finish, t, w };
-        });
-
-        return stats.sort((a, b) => parseInt(a.pid) - parseInt(b.pid));
-    }
-
-    renderStatsTable(stats) {
-        const tbody = this.dom['stats-table-body'];
-        const tfoot = this.dom['stats-table-footer'];
-        if (!tbody || !tfoot) return;
-
-        tbody.innerHTML = '';
-        tfoot.innerHTML = '';
-
-        if (!stats || stats.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; color: var(--text-muted);">No stats available</td></tr>';
-            return;
-        }
-
-        let totalT = 0;
-        let totalW = 0;
-
-        stats.forEach(s => {
-            totalT += s.t;
-            totalW += s.w;
-            const tr = document.createElement('tr');
-            tr.innerHTML = `
-                <td><strong>${s.pid}</strong></td>
-                <td>${s.arrival}</td>
-                <td>${s.finish}</td>
-                <td class="accent">${s.t}</td>
-                <td>${s.w}</td>
-            `;
-            tbody.appendChild(tr);
-        });
-
-        const avgT = (totalT / stats.length).toFixed(2);
-        const avgW = (totalW / stats.length).toFixed(2);
-
-        tfoot.innerHTML = `
-            <tr class="footer-row">
-                <td colspan="3" style="text-align: right; color: var(--text-muted);">AVERAGE:</td>
-                <td class="accent"><strong>${avgT}</strong></td>
-                <td><strong>${avgW}</strong></td>
-            </tr>
-        `;
-    }
-
-    exportGanttText() {
-        const history = this.state?.gantt_history;
-        if (!history || history.length === 0) return;
-
-        const title = this.dom.brandTitle ? this.dom.brandTitle.textContent : "G01-DOS - Simulador";
-        const scheduler = this.dom['scheduler-type'] ? this.dom['scheduler-type'].textContent : "Unknown";
-
-        let txt = `${title}\n`;
-        txt += `Scheduler: ${scheduler}\n`;
-        txt += "=".repeat(Math.max(title.length, scheduler.length + 14)) + "\n\n";
-        txt += "Gantt\n=======\n\n";
-
-        const pidsSet = new Set();
-        history.forEach(entry => {
-            if (entry.running !== 'Idle') pidsSet.add(entry.running);
-            entry.ready.forEach(pid => pidsSet.add(pid));
-            entry.waiting.forEach(pid => pidsSet.add(pid));
-        });
-
-        const sortedPids = Array.from(pidsSet).sort((a, b) => parseInt(a) - parseInt(b));
-
-        txt += "Process".padEnd(10) + "|";
-        history.forEach(entry => {
-            txt += ` ${entry.tick.toString().padStart(5)} |`;
-        });
-        txt += "\n";
-        txt += "-".repeat(11 + history.length * 8) + "\n";
-
-        sortedPids.forEach(pid => {
-            txt += pid.toString().padEnd(10) + "|";
-            history.forEach(entry => {
-                const symbol = entry.running === pid ? "##"
-                    : entry.ready.includes(pid) ? ".."
-                        : entry.waiting.includes(pid) ? "WW"
-                            : "  ";
-
-                txt += ` ${symbol.padStart(5)} |`;
-            });
-            txt += "\n";
-        });
-
-        txt += "-".repeat(11 + history.length * 8) + "\n";
-
-        txt += "READY".padEnd(10) + "|";
-        history.forEach(entry => {
-            txt += ` ${('[' + entry.ready.join(',') + ']').padEnd(5)} |`;
-        });
-        txt += "\n";
-
-        txt += "WAITING".padEnd(10) + "|";
-        history.forEach(entry => {
-            txt += ` ${('[' + entry.waiting.join(',') + ']').padEnd(5)} |`;
-        });
-        txt += "\n";
-
-        txt += "\n\nEstadísticas\n==========\n\n";
-        txt += "PID".padEnd(5) + " | " + "Llegada".padEnd(8) + " | " + "Finalización".padEnd(8) + " | " + "T".padEnd(5) + " | " + "W".padEnd(5) + "\n";
-        txt += "-".repeat(45) + "\n";
-
-        const stats = this.calculateStats(history);
-        let totalT = 0;
-        let totalW = 0;
-
-        stats.forEach(s => {
-            totalT += s.t;
-            totalW += s.w;
-            txt += s.pid.toString().padEnd(5) + " | " +
-                s.arrival.toString().padEnd(8) + " | " +
-                s.finish.toString().padEnd(8) + " | " +
-                s.t.toString().padEnd(5) + " | " +
-                s.w.toString().padEnd(5) + "\n";
-        });
-
-        txt += "-".repeat(45) + "\n";
-        const avgT = (totalT / stats.length).toFixed(2);
-        const avgW = (totalW / stats.length).toFixed(2);
-        txt += "AVG".padEnd(5) + " | " + "".padEnd(8) + " | " + "".padEnd(8) + " | " + avgT.padEnd(5) + " | " + avgW.padEnd(5) + "\n";
-
-        const blob = new Blob([txt], { type: 'text/plain' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = 'gantt.txt';
-        a.click();
-    }
-
 
     async startBootSequence(state) {
         if (!state) return;

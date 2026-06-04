@@ -703,49 +703,6 @@ body {
     margin-bottom: 0.2rem;
 }
 
-.gantt-card.compact {
-    padding: 0.5rem;
-    flex: 1;
-    min-height: 0;
-    overflow: hidden;
-}
-
-.gantt-scroll-container {
-    overflow: auto;
-    height: 100%;
-}
-
-.gantt-table {
-    font-size: 0.65rem;
-    border-collapse: separate;
-    border-spacing: 1px;
-}
-
-.gantt-table th,
-.gantt-table td {
-    padding: 4px 8px;
-    min-width: 30px;
-}
-
-.gantt-table th {
-    background: var(--bg-card);
-    position: sticky;
-    top: 0;
-    z-index: 2;
-}
-
-.gantt-table td:first-child,
-.gantt-table th:first-child {
-    position: sticky;
-    left: 0;
-    background: var(--bg-card);
-    z-index: 3;
-    border-right: 1px solid var(--border-dim);
-}
-
-.gantt-table th:first-child {
-    z-index: 4;
-}
 
 .status-badge {
     padding: 0.1rem 0.3rem;
@@ -784,51 +741,6 @@ body {
 .status-badge.terminated {
     color: var(--text-muted);
     opacity: 0.5;
-}
-
-.gantt-running {
-    background: var(--accent-dim);
-    font-weight: bold;
-}
-
-.gantt-waiting {
-    color: var(--warning);
-}
-
-.gantt-ready {
-    color: var(--success);
-}
-
-.btn-text {
-    background: transparent;
-    border: none;
-    color: var(--accent);
-    font-size: 0.7rem;
-    cursor: pointer;
-    padding: 0.2rem 0.5rem;
-    border-radius: 4px;
-}
-
-.btn-text:hover {
-    background: var(--accent-dim);
-}
-
-.gantt-separator td {
-    height: 10px;
-    background: transparent;
-    border: none;
-}
-
-.gantt-queue-cell {
-    font-size: 0.55rem;
-    color: var(--text-muted);
-    font-family: var(--font-data);
-    text-align: center;
-    min-width: 60px !important;
-}
-
-.gantt-table td strong {
-    color: var(--text-bright);
 }
 
 ::-webkit-scrollbar-thumb {
