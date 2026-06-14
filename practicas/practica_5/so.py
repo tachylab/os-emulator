@@ -166,7 +166,7 @@ class Loader: # Es el encargado de cargar programas en memoria y definir la pró
         frame_size = HARDWARE.mmu.frameSize
         frame_id = self._kernel.memory_manager.alloc_frame(pcb, page_to_load)
         start_in = frame_size * page_to_load
-        final_in = start_in + frame_size
+        final_in = min ((start_in + frame_size), len(program.instructions))
 
         for logical_addr in range(start_in, final_in):
             instruction = program.instructions[logical_addr]
@@ -344,11 +344,21 @@ class FirstInFirstOut():
     def select_victim(self):
         return self._history_frames.pop(0)
 
-# class FirstInFirstOut:
+
 
 # class LeastRecentlyUsed:
 
+
+
 # class SecondChance:
+
+
+
+# class LeastFrequentlyUsed:
+
+
+
+# class MostFrequentlyUsed:
 
 
 
@@ -379,10 +389,10 @@ class KillInterruptionHandler(AbstractInterruptionHandler): # Es el Handler enca
     def extract_frames(self):
         running_pcb = self.kernel.running_pcb
         frames = []
-
         for index in running_pcb.page_table:
-            frames.append(running_pcb.page_table[index])
-
+            page = running_pcb.page_table[index]
+            if page['Valid Invalid Bit']:
+                frames.append(page['Frame ID'])
         return frames
 
 
@@ -443,6 +453,7 @@ class PageFaultInterruptionHandler(AbstractInterruptionHandler): # Es el Handler
         pcb = self.kernel.running_pcb
         page_to_load = irq.parameters
         self.kernel.loader.load(pcb, page_to_load)
+        HARDWARE.mmu.setPageFrame(page_to_load, pcb.page_table[page_to_load]['Frame ID'])
 
 
 
