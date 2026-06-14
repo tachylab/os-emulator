@@ -6,6 +6,9 @@ import log
 from enum import Enum, auto
 from abc import ABC, abstractmethod
 import sys
+
+from hardware import IRQ
+
 sys.path.append('../utils')
 from shell import Shell
 from simulation import SimulationControls
@@ -24,7 +27,7 @@ class StatePCB(Enum): # Son los diferentes estados de un proceso. Se utiliza en 
 
 class PCB: # Es el PCB de un proceso.
 
-    def __init__(self, pid, page_table, priority):
+    def __init__(self, pid, page_table, priority, path):
         # Se valida que la prioridad dada para instanciar el PCB se encuentra dentro del rango válido definido.
         if priority < 0 or priority > 4:
             raise ValueError("La prioridad debe ser un valor entre 0 y 4.")
@@ -36,6 +39,7 @@ class PCB: # Es el PCB de un proceso.
         self._state = StatePCB.NEW          # Es el estado en el que se encuentra el proceso.
         self._rq_entry_tick = None          # Es el tick en el que el proceso entró en la Ready Queue.
         self._page_table = page_table       # Es la page table del proceso.
+        self._path = path
 
     @property
     def pid(self): # Describe el número de PID que tiene el PCB.
@@ -72,6 +76,10 @@ class PCB: # Es el PCB de un proceso.
     @property
     def page_table(self): # Describe la page table del PCB.
         return self._page_table
+
+    @property
+    def path(self):
+        return self._path
 
 
 
@@ -115,8 +123,8 @@ class Dispatcher: # Es el encargado de hacer el context switch, guardando el est
     def load(self, pcb): # Carga el contexto del proceso asociado al PCB dado por parámetro para poder continuar su ejecución.
         HARDWARE.cpu.pc = pcb.pc
         HARDWARE.mmu.resetTLB()
-        for index in pcb.page_table:
-            HARDWARE.mmu.setPageFrame(index, pcb.page_table[index])
+        for page_id in pcb.page_table:
+            HARDWARE.mmu.setPageFrame(page_id, pcb.page_table[page_id]['Frame ID'])
 
     def save(self, pcb): # Guarda el contexto del proceso asociado al PCB dado por parámetro y libera la CPU.
         pcb.pc = HARDWARE.cpu.pc
@@ -144,31 +152,28 @@ class Loader: # Es el encargado de cargar programas en memoria y definir la pró
     def next_dir_to_load(self, value): # Asigna la próxima dirección física disponible en memoria al Loader mediante el valor dado por parámetro.
         self._next_dir_to_load = value
 
-    def load(self, program, pid): # Carga todas las instrucciones del programa dado de forma secuencial en memoria.
-        page_table = {}
-        frame_size = HARDWARE.mmu.frameSize
-        prog_size = len(program.instructions)
+    def create_page_table(self, prog_size): # Carga todas las instrucciones del programa dado de forma secuencial en memoria.
         needed_frames = self._kernel.memory_manager.needed_frames(prog_size)
-        frames = self._kernel.memory_manager.alloc_frames(needed_frames)
+        page_table = {}
 
-        for logical_addr in range(0, prog_size):
-            page_id = logical_addr // frame_size    # Calcula a qué página pertenece cada instrucción.
-            offset = logical_addr % frame_size      # Calcula el offset de cada instrucción dentro de la página.
-
-            frame_id = frames[page_id]              # Busca el frame físico asignado a esta página.
-            page_table[page_id] = frame_id          # Guardamos la asignación el la page table.
-
-            physical_addr = (frame_id * frame_size) + offset # Calcula la dirección física destino haciendo: (número de frame * tamaño de frame) + offset.
-
-            instruction = program.instructions[logical_addr]
-            HARDWARE.memory.write(physical_addr, instruction)
-
-            self.memory_map[physical_addr] = pid
+        for page_id in range(0, needed_frames):
+            page_table[page_id] = {'Frame ID' : None, 'Valid Invalid Bit' : False, 'Reference Bit' : False, 'Dirty Bit' : False}
 
         return page_table
 
-    def can_load_program(self, program): # Describe si puede cargar el programa dado por parámetro en la memoria.
-        return self._kernel.memory_manager.can_load(len(program.instructions))
+    def load(self, pcb, page_to_load):
+        program = self._kernel.file_system.read(pcb.path)
+        frame_size = HARDWARE.mmu.frameSize
+        frame_id = self._kernel.memory_manager.alloc_frame(pcb, page_to_load)
+        start_in = frame_size * page_to_load
+        final_in = start_in + frame_size
+
+        for logical_addr in range(start_in, final_in):
+            instruction = program.instructions[logical_addr]
+            offset = logical_addr % frame_size                # Calcula el offset de cada instrucción dentro de la página.
+            physical_addr = (frame_id * frame_size) + offset  # Calcula la dirección física destino haciendo: (número de frame * tamaño de frame) + offset.
+            HARDWARE.memory.write(physical_addr, instruction)
+            self.memory_map[physical_addr] = pcb.pid
 
 
 
@@ -191,20 +196,34 @@ class FileSystem: # Es el sistema de archivos del sistema operativo.
 
 class MemoryManager: # Es el componente del sistema operativo encargado de administrar la memoria principal.
 
-    def __init__(self):
+    def __init__(self, algorithm):
         # Se asignan los valores necesarios a los atributos del MemoryManager para su instanciación.
         self._frames = self.initialize_frames()         # Es la lista de los frames disponibles de la memoria principal.
+        self._used_frames = {}
+        self._algorithm = algorithm
 
     def initialize_frames(self): # Inicializa la lista de frames disponibles en la memoria principal.
         frame_amount = HARDWARE.memory.size // HARDWARE.mmu.frameSize
         return list(range(frame_amount))
 
-    def alloc_frames(self, amount): # Describe la lista de la cantidad dada por parámetro de frames reservados.
-        allocated_frames = self._frames[:amount]
-        del self._frames[:amount]
-        return allocated_frames
+    def alloc_frame(self, pcb, page_id): # Describe la lista de la cantidad dada por parámetro de frames reservados.
+        if self._frames:
+            frame_id = self._frames.pop(0)
+            self._used_frames[frame_id] = (pcb, page_id)
+            pcb.page_table[page_id]['Valid Invalid Bit'] = True
+            pcb.page_table[page_id]['Frame ID'] = frame_id
+            self._algorithm.entry(frame_id)
+        else:
+            frame_id = self._algorithm.select_victim()
+            pcb, page_id = self._used_frames[frame_id]
+            pcb.page_table[page_id]['Valid Invalid Bit'] = False
+            pcb.page_table[page_id]['Frame ID'] = None
+        return frame_id
 
     def free_frames(self, frames_list): # Añade la lista de frames dada por parámetro en la lista de frames disponibles.
+        for frame_id in frames_list:
+            if frame_id in self._used_frames:
+                del self._used_frames[frame_id]
         self._frames.extend(frames_list)
 
     def needed_frames(self, amount): # Describe la cantidad de frames que se necesitan para la cantidad de instrucciones dada por parámetro.
@@ -212,9 +231,6 @@ class MemoryManager: # Es el componente del sistema operativo encargado de admin
         if not needed_amount.is_integer():
             needed_amount = int(needed_amount) + 1
         return int(needed_amount)
-
-    def can_load(self, amount): # Describe si se pueden cargar la cantidad de instrucciones dada por parámetro en la memoria principal.
-        return self.needed_frames(amount) <= len(self._frames)
 
 
 
@@ -317,6 +333,25 @@ class IoDeviceController: # Es el encargado de representar al controlador de un 
 
 
 
+class FirstInFirstOut():
+
+    def __init__(self):
+        self._history_frames = []
+
+    def entry(self, frame_id):
+        self._history_frames.append(frame_id)
+
+    def select_victim(self):
+        return self._history_frames.pop(0)
+
+# class FirstInFirstOut:
+
+# class LeastRecentlyUsed:
+
+# class SecondChance:
+
+
+
 class AbstractInterruptionHandler: # Es el protocolo común de cada Handlers asociado a cada Interrupción.
 
     def __init__(self, kernel):
@@ -378,30 +413,36 @@ class NewInterruptionHandler(AbstractInterruptionHandler): # Es el Handler encar
     def execute(self, irq): # Es el comportamiento que tiene el Handler de la interrupción '#NEW'.
         parameters = irq.parameters
         path = parameters['path']
-        program = self.kernel.file_system.read(path)
         priority = parameters['priority']
-        loader = self.kernel.loader
 
-        if loader.can_load_program(program):
-            pcb_table = self.kernel.pcb_table
-            pid = pcb_table.get_new_pid()
-            pcb = PCB(pid, loader.load(program, pid), priority)
-            pcb_table.add(pcb)
-            self.kernel.add_to_running_if_idle(pcb)
-            msg = f"Program '{path}' started with priority {priority}."
-            log.logger.info(msg)
-            self.kernel.shell._print(msg)
-        else:
-            msg = f"Cannot load program {program.name}: Memory Full!"
-            log.logger.error(msg)
-            self.kernel.shell._print(msg)
+        prog_size = len(self.kernel.file_system.read(path).instructions)
+        pid = self.kernel.pcb_table.get_new_pid()
+        page_table = self.kernel.loader.create_page_table(prog_size)
+
+        pcb = PCB(pid, page_table, priority, path)
+
+        self.kernel.pcb_table.add(pcb)
+        self.kernel.add_to_running_if_idle(pcb)
+
+        msg = f"Program '{path}' started with priority {priority}."
+        log.logger.info(msg)
+        self.kernel.shell._print(msg)
 
 
 
-class TimeoutInterruptionHandler(AbstractInterruptionHandler): # Es el Handler encargado de manejar la interrupción de '#TIMEOUT'
+class TimeoutInterruptionHandler(AbstractInterruptionHandler): # Es el Handler encargado de manejar la interrupción de '#TIMEOUT'.
 
     def execute(self, irq):  # Es el comportamiento que tiene el Handler de la interrupción '#TIMEOUT'.
         self.kernel.timeout()
+
+
+
+class PageFaultInterruptionHandler(AbstractInterruptionHandler): # Es el Handler encargado de manejar la interrupción de '#PAGEFAULT'.
+
+    def execute(self, irq):
+        pcb = self.kernel.running_pcb
+        page_to_load = irq.parameters
+        self.kernel.loader.load(pcb, page_to_load)
 
 
 
@@ -611,13 +652,16 @@ class Kernel: # Simula el núcleo de un sistema operativo.
         stat_handler = StatInterruptionHandler(self)
         HARDWARE.interruptVector.register(STAT_INTERRUPTION_TYPE, stat_handler)
 
+        page_fault_handler = PageFaultInterruptionHandler(self)
+        HARDWARE.interruptVector.register(PAGE_FAULT_INTERRUPTION_TYPE, page_fault_handler)
+
         # Se instancian y/o configuran los componentes que utiliza el Kernel.
         HARDWARE.mmu.frameSize = 4
         self._io_device_controller = IoDeviceController(HARDWARE.ioDevice)
         self._loader = Loader(self)
         self._pcb_table = PCBTable()
         self._dispatcher = Dispatcher()
-        self._memory_manager = MemoryManager()
+        self._memory_manager = MemoryManager(FirstInFirstOut())
         self._scheduler = PreemptivePriorityScheduler(self)
         self._running_pcb = None
 
@@ -654,7 +698,7 @@ class Kernel: # Simula el núcleo de un sistema operativo.
         return self._dispatcher
 
     @property
-    def memory_manager(self):
+    def memory_manager(self): # Describe el Memory Manager del Kernel.
         return self._memory_manager
 
     @property
