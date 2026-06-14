@@ -131,7 +131,7 @@ class Dispatcher: # Es el encargado de hacer el context switch, guardando el est
         HARDWARE.cpu.pc = -1
         if pcb.state != StatePCB.TERMINATED:
             page_id = pcb.pc // HARDWARE.mmu.frameSize
-            pcb.page_table[page_id]['Last Reference'] = HARDWARE.clock.currentTick
+            pcb.page_table[page_id]['Last Reference'] = HARDWARE.clock.currentTick # Se actualiza el tick de last reference (usado por LRU)
 
 
 
@@ -178,6 +178,8 @@ class Loader: # Es el encargado de cargar programas en memoria y definir la pró
             HARDWARE.memory.write(physical_addr, instruction)
             self.memory_map[physical_addr] = pcb.pid
 
+        pcb.page_table[page_to_load]['Last Reference'] = HARDWARE.clock.currentTick  # Se actualiza el tick de last reference (usado por LRU)
+
 
 
 class FileSystem: # Es el sistema de archivos del sistema operativo.
@@ -202,14 +204,14 @@ class MemoryManager: # Es el componente del sistema operativo encargado de admin
     def __init__(self, algorithm):
         # Se asignan los valores necesarios a los atributos del MemoryManager para su instanciación.
         self._frames = self.initialize_frames()         # Es la lista de los frames disponibles de la memoria principal.
-        self._used_frames = {}
+        self._used_frames = {} # Contiene pares (frame_id : (pcb, page_id))
         self._algorithm = algorithm
 
     def initialize_frames(self): # Inicializa la lista de frames disponibles en la memoria principal.
         frame_amount = HARDWARE.memory.size // HARDWARE.mmu.frameSize
         return list(range(frame_amount))
 
-    def alloc_frame(self, pcb, page_id): # Describe la lista de la cantidad dada por parámetro de frames reservados.
+    def alloc_frame(self, pcb, page_id): # Devuelve un el frame_id de un frame libre para ser utilizado
         if self._frames:
             frame_id = self._frames.pop(0)
             self._used_frames[frame_id] = (pcb, page_id)
@@ -217,9 +219,9 @@ class MemoryManager: # Es el componente del sistema operativo encargado de admin
             pcb.page_table[page_id]['Frame ID'] = frame_id
         else:
             frame_id = self._algorithm.select_victim()
-            pcb, page_id = self._used_frames[frame_id]
-            pcb.page_table[page_id]['Valid Invalid Bit'] = False
-            pcb.page_table[page_id]['Frame ID'] = None
+            self._used_frames[frame_id] = (pcb, page_id)
+            pcb.page_table[page_id]['Valid Invalid Bit'] = True
+            pcb.page_table[page_id]['Frame ID'] = frame_id
         return frame_id
 
     def free_frames(self, frames_list): # Añade la lista de frames dada por parámetro en la lista de frames disponibles.
@@ -381,22 +383,34 @@ class LeastRecentlyUsed(AbstractAlgorithm):
         used_frames = self._kernel.memory_manager.used_frames
         victim = None
 
+        print("Cantidad de used frames: " + str(len(used_frames)))
         pcb0, pid0 = used_frames[0]
-        print(pcb0.page_table[pid0]['Last Reference'])
+        print("Last reference de la 1ra página cargada: " + str(pcb0.page_table[pid0]['Last Reference']))
         pcb1, pid1 = used_frames[1]
-        print(pcb1.page_table[pid1]['Last Reference'])
+        print("Last reference de la 2da página cargada: " + str(pcb1.page_table[pid1]['Last Reference']))
         pcb2, pid2 = used_frames[2]
-        print(pcb2.page_table[pid2]['Last Reference'])
+        print("Last reference de la 3ra página cargada: " + str(pcb2.page_table[pid2]['Last Reference']))
 
         for frame_id in used_frames:
             pcb_actual, page_id_actual = used_frames[frame_id]
             actual = pcb_actual.page_table[page_id_actual]
             if victim is None:
                 victim = (frame_id, actual['Last Reference'])
+                print("ENTRÉ POR EL THEN")
+                print("El frame_id del victim es: " + str(victim[0]) + " y el last reference es: " + str(victim[1]))
             else:
+                print("ENTRÉ POR EL ELSE")
+                print("ANTES: El frame_id del victim es: " + str(victim[0]) + " y el last reference es: " + str(victim[1]))
+                last_reference_actual = actual['Last Reference']
                 last_reference_victim = victim[1]
-                if actual['Last Reference'] < last_reference_victim:
-                    victim = (frame_id, actual['Last Reference'])
+                if last_reference_actual < last_reference_victim:
+                    victim = (frame_id, last_reference_actual)
+                print("DESPUÉS: El frame_id del victim es: " + str(victim[0]) + " y el last reference es: " + str(victim[1]))
+        print("---------------------------------------------------------")
+        print("INFO VICTIM")
+        print(victim)
+        print(victim[0])
+        print(victim[1])
         return victim[0]
 
     def remove(self, frame_id):
@@ -441,16 +455,25 @@ class KillInterruptionHandler(AbstractInterruptionHandler): # Es el Handler enca
         running_pcb = self.kernel.running_pcb
         running_pcb.state = StatePCB.TERMINATED
         self._kernel.memory_manager.free_frames(self.extract_frames())
+        self.remove_from_tlb()
         self.kernel.try_load_next_pcb()
 
     def extract_frames(self):
         running_pcb = self.kernel.running_pcb
         frames = []
-        for index in running_pcb.page_table:
-            page = running_pcb.page_table[index]
+        for page_id in running_pcb.page_table:
+            page = running_pcb.page_table[page_id]
             if page['Valid Invalid Bit']:
                 frames.append(page['Frame ID'])
-        return frames
+        return frames # Es una lista de frame ids
+
+    def remove_from_tlb(self):
+        running_pcb = self.kernel.running_pcb
+        pages = []
+        for page_id in running_pcb.page_table:
+            page = running_pcb.page_table[page_id]
+            if page['Valid Invalid Bit']:
+                HARDWARE.mmu.setPageFrame(page_id, None)
 
 
 
@@ -508,11 +531,10 @@ class PageFaultInterruptionHandler(AbstractInterruptionHandler): # Es el Handler
 
     def execute(self, irq):
         pcb = self.kernel.running_pcb
-        page_to_load = irq.parameters
-        self.kernel.loader.load(pcb, page_to_load)
-        HARDWARE.mmu.setPageFrame(page_to_load, pcb.page_table[page_to_load]['Frame ID'])
-        page_id = pcb.pc // HARDWARE.mmu.frameSize
-        pcb.page_table[page_id]['Last Reference'] = HARDWARE.clock.currentTick
+        page_to_load_id = irq.parameters
+        self.kernel.loader.load(pcb, page_to_load_id)
+        HARDWARE.mmu.setPageFrame(page_to_load_id, pcb.page_table[page_to_load_id]['Frame ID'])
+        pcb.page_table[page_to_load_id]['Last Reference'] = HARDWARE.clock.currentTick
 
 
 
