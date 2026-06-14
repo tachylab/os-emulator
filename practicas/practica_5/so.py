@@ -383,34 +383,16 @@ class LeastRecentlyUsed(AbstractAlgorithm):
         used_frames = self._kernel.memory_manager.used_frames
         victim = None
 
-        print("Cantidad de used frames: " + str(len(used_frames)))
-        pcb0, pid0 = used_frames[0]
-        print("Last reference de la 1ra página cargada: " + str(pcb0.page_table[pid0]['Last Reference']))
-        pcb1, pid1 = used_frames[1]
-        print("Last reference de la 2da página cargada: " + str(pcb1.page_table[pid1]['Last Reference']))
-        pcb2, pid2 = used_frames[2]
-        print("Last reference de la 3ra página cargada: " + str(pcb2.page_table[pid2]['Last Reference']))
-
         for frame_id in used_frames:
             pcb_actual, page_id_actual = used_frames[frame_id]
             actual = pcb_actual.page_table[page_id_actual]
             if victim is None:
                 victim = (frame_id, actual['Last Reference'])
-                print("ENTRÉ POR EL THEN")
-                print("El frame_id del victim es: " + str(victim[0]) + " y el last reference es: " + str(victim[1]))
             else:
-                print("ENTRÉ POR EL ELSE")
-                print("ANTES: El frame_id del victim es: " + str(victim[0]) + " y el last reference es: " + str(victim[1]))
                 last_reference_actual = actual['Last Reference']
                 last_reference_victim = victim[1]
                 if last_reference_actual < last_reference_victim:
                     victim = (frame_id, last_reference_actual)
-                print("DESPUÉS: El frame_id del victim es: " + str(victim[0]) + " y el last reference es: " + str(victim[1]))
-        print("---------------------------------------------------------")
-        print("INFO VICTIM")
-        print(victim)
-        print(victim[0])
-        print(victim[1])
         return victim[0]
 
     def remove(self, frame_id):
