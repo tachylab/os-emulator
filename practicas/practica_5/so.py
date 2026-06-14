@@ -224,6 +224,8 @@ class MemoryManager: # Es el componente del sistema operativo encargado de admin
         for frame_id in frames_list:
             if frame_id in self._used_frames:
                 del self._used_frames[frame_id]
+            if hasattr(self._algorithm, 'remove'):
+                self._algorithm.remove(frame_id)
         self._frames.extend(frames_list)
 
     def needed_frames(self, amount): # Describe la cantidad de frames que se necesitan para la cantidad de instrucciones dada por parámetro.
@@ -343,6 +345,10 @@ class FirstInFirstOut():
 
     def select_victim(self):
         return self._history_frames.pop(0)
+
+    def remove(self, frame_id):
+        if frame_id in self._history_frames:
+            self._history_frames.remove(frame_id)
 
 
 

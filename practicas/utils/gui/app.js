@@ -61,7 +61,8 @@ const VERSION_CONSTRAINTS = [
     { id: 'scheduler-selector', min: 3, isControl: true },
     { id: 'play-pause-btn', min: 3, isControl: true },
     { id: 'step-btn', min: 3, isControl: true },
-    { id: 'memory-tab-blocks', min: 3, isControl: true }
+    { id: 'memory-tab-blocks', min: 3, isControl: true },
+    { id: 'memory-tab-page-tables', min: 5, isControl: true }
 ];
 
 const ColorPalette = {
@@ -89,6 +90,7 @@ class SimulatorApp {
         };
         this.activeMemoryView = 'blocks';
         this.memoryTabManuallySwitched = false;
+        this.selectedPidToInspect = 'active';
 
         this.dom = {};
     }
@@ -118,7 +120,9 @@ class SimulatorApp {
             'device-id', 'device-status', 'memory-grid', 'memory-cells-grid', 'pcb-table-body',
             'ready-queue', 'waiting-queue', 'gantt-container', 'stats-table-body', 'stats-table-footer',
             'console-output', 'logs-output', 'console-input', 'idle-tag', 'play-pause-btn',
-            'play-pause-icon', 'step-btn', 'export-gantt-btn', 'boot-overlay', 'boot-logs'
+            'play-pause-icon', 'step-btn', 'export-gantt-btn', 'boot-overlay', 'boot-logs',
+            'page-tables-container', 'page-table-pid-select', 'page-replacement-algo-info',
+            'page-table-body', 'mmu-card'
         ];
 
         ids.forEach(id => {
@@ -160,6 +164,15 @@ class SimulatorApp {
         this.dom.memoryTabs.forEach(tab => {
             tab.addEventListener('click', (e) => this.handleMemoryTabSwitch(e));
         });
+
+        if (this.dom['page-table-pid-select']) {
+            this.dom['page-table-pid-select'].addEventListener('change', (e) => {
+                this.selectedPidToInspect = e.target.value;
+                if (this.state) {
+                    this.renderPageTablesView(this.state);
+                }
+            });
+        }
     }
 
     async toggleSimulation() {
@@ -274,13 +287,9 @@ class SimulatorApp {
             }
         });
 
-        if (view === 'blocks') {
-            if (this.dom['memory-grid']) this.dom['memory-grid'].style.display = 'flex';
-            if (this.dom['memory-cells-grid']) this.dom['memory-cells-grid'].style.display = 'none';
-        } else {
-            if (this.dom['memory-grid']) this.dom['memory-grid'].style.display = 'none';
-            if (this.dom['memory-cells-grid']) this.dom['memory-cells-grid'].style.display = 'grid';
-        }
+        if (this.dom['memory-grid']) this.dom['memory-grid'].style.display = view === 'blocks' ? 'flex' : 'none';
+        if (this.dom['memory-cells-grid']) this.dom['memory-cells-grid'].style.display = view === 'cells' ? 'grid' : 'none';
+        if (this.dom['page-tables-container']) this.dom['page-tables-container'].style.display = view === 'page-tables' ? 'flex' : 'none';
     }
 
     handleMemoryTabSwitch(e) {
@@ -358,9 +367,71 @@ class SimulatorApp {
         const runningPid = state.kernel.running_pcb ? state.kernel.running_pcb.pid : 'Idle';
         if (this.dom['cpu-pid']) this.dom['cpu-pid'].textContent = runningPid;
 
-        if (this.dom['mmu-logical']) this.dom['mmu-logical'].textContent = state.hardware.cpu_pc;
-        if (this.dom['mmu-base']) this.dom['mmu-base'].textContent = state.hardware.mmu_base;
-        if (this.dom['mmu-physical']) this.dom['mmu-physical'].textContent = state.hardware.physical_pc;
+        const mmuCard = this.dom['mmu-card'];
+        if (mmuCard) {
+            const mmuViz = mmuCard.querySelector('.mmu-viz');
+            if (mmuViz) {
+                if (state.hardware.mmu_paging) {
+                    const pageId = state.hardware.mmu_page_id;
+                    const offset = state.hardware.mmu_offset;
+                    const frameId = state.hardware.mmu_frame_id;
+                    const physicalPc = state.hardware.physical_pc;
+
+                    const isPageFault = physicalPc === -1 || frameId === null;
+
+                    if (isPageFault) {
+                        mmuCard.classList.add('mmu-card-page-fault');
+                    } else {
+                        mmuCard.classList.remove('mmu-card-page-fault');
+                    }
+
+                    const frameText = isPageFault ? 'MISS' : `f${frameId}`;
+                    const physText = isPageFault ? 'FAULT' : `Addr:${physicalPc}`;
+
+                    const frameClass = isPageFault ? 'danger' : 'accent';
+                    const physClass = isPageFault ? 'danger' : 'success';
+
+                    mmuViz.innerHTML = `
+                        <div class="mmu-flow" style="padding: 0.35rem 0.2rem; display: flex; justify-content: space-between; width: 100%; align-items: center; min-height: 48px;">
+                            <div class="mmu-node paging-logical" style="min-width: 65px; text-align: center;">
+                                <span class="label">Page / Off</span>
+                                <span class="value" style="font-size: 0.75rem;">p${pageId} : o${offset}</span>
+                            </div>
+                            <div class="mmu-arrow">→</div>
+                            <div class="mmu-node mmu-tlb" style="min-width: 50px; text-align: center;">
+                                <span class="label">Frame</span>
+                                <span class="value ${frameClass}" style="font-size: 0.75rem;">${frameText}</span>
+                            </div>
+                            <div class="mmu-arrow">→</div>
+                            <div class="mmu-node paging-physical" style="min-width: 65px; text-align: center;">
+                                <span class="label">Physical</span>
+                                <span class="value ${physClass}" style="font-size: 0.75rem;">${physText}</span>
+                            </div>
+                        </div>
+                    `;
+                } else {
+                    mmuCard.classList.remove('mmu-card-page-fault');
+                    mmuViz.innerHTML = `
+                        <div class="mmu-flow">
+                            <div class="mmu-node logical">
+                                <span class="label">Log</span>
+                                <span class="value" id="mmu-logical">${state.hardware.cpu_pc}</span>
+                            </div>
+                            <div class="mmu-operator">+</div>
+                            <div class="mmu-node base">
+                                <span class="label">Base</span>
+                                <span class="value accent" id="mmu-base">${state.hardware.mmu_base}</span>
+                            </div>
+                            <div class="mmu-arrow">→</div>
+                            <div class="mmu-node physical">
+                                <span class="label">Phys</span>
+                                <span class="value success" id="mmu-physical">${state.hardware.physical_pc}</span>
+                            </div>
+                        </div>
+                    `;
+                }
+            }
+        }
 
         if (this.dom['device-id']) this.dom['device-id'].textContent = state.hardware.device.id;
         if (this.dom['device-status']) {
@@ -374,6 +445,7 @@ class SimulatorApp {
         }
 
         this.renderMemory(state.hardware.memory, state.hardware.physical_pc, state.hardware.memory_map);
+        this.updatePidSelector(state);
 
         this.renderPcbTable(state.kernel.pcb_table);
         this.renderQueue('ready-queue', state.kernel.ready_queue, pcb => `PID ${pcb.pid} (PC: ${pcb.pc})`);
@@ -529,8 +601,10 @@ class SimulatorApp {
 
         if (this.activeMemoryView === 'blocks') {
             this.renderBlocksView(memoryArray, currentPc, memoryMap);
-        } else {
+        } else if (this.activeMemoryView === 'cells') {
             this.renderCellsView(memoryArray, currentPc, memoryMap);
+        } else if (this.activeMemoryView === 'page-tables') {
+            this.renderPageTablesView(this.state);
         }
     }
 
@@ -580,8 +654,15 @@ class SimulatorApp {
                 const label = document.createElement('div');
                 label.className = 'block-label';
 
+                let pageInfo = '';
+                const usedFrames = this.state?.hardware?.used_frames;
+                if (usedFrames && usedFrames[b.frameIndex.toString()] !== undefined) {
+                    const uf = usedFrames[b.frameIndex.toString()];
+                    pageInfo = ` <span style="font-size: 0.65rem; color: var(--accent); font-weight: 600; margin-left: 5px;">(Page ${uf.page_id})</span>`;
+                }
+
                 if (b.owner !== undefined && b.owner !== null) {
-                    label.innerHTML = `<strong>FRAME ${b.frameIndex}</strong> — <span style="color: ${ColorPalette.getColorForPid(b.owner)}">PID ${b.owner}</span> <span style="font-size: 0.6rem; opacity: 0.7;">(${b.size} cells)</span>`;
+                    label.innerHTML = `<strong>FRAME ${b.frameIndex}</strong> — <span style="color: ${ColorPalette.getColorForPid(b.owner)}">PID ${b.owner}</span>${pageInfo} <span style="font-size: 0.6rem; opacity: 0.7;">(${b.size} cells)</span>`;
                 } else {
                     label.innerHTML = `<strong>FRAME ${b.frameIndex}</strong> — <span class="free-text">FREE</span>`;
                 }
@@ -792,6 +873,121 @@ class SimulatorApp {
         overlay.style.transition = 'opacity 0.8s ease-out';
         overlay.style.opacity = '0';
         setTimeout(() => overlay.remove(), 800);
+    }
+
+    updatePidSelector(state) {
+        const select = this.dom['page-table-pid-select'];
+        if (!select) return;
+
+        const currentVal = select.value;
+        const pcbs = state.kernel.pcb_table || [];
+        const activePids = pcbs.filter(p => p.state !== 'TERMINATED').map(p => p.pid.toString());
+
+        const currentOptions = Array.from(select.options).map(o => o.value);
+        const desiredOptions = ['active', ...activePids];
+
+        const needsUpdate = currentOptions.length !== desiredOptions.length ||
+            !currentOptions.every((v, i) => v === desiredOptions[i]);
+
+        if (needsUpdate) {
+            select.innerHTML = '<option value="active">Active Process</option>';
+            activePids.forEach(pid => {
+                const opt = document.createElement('option');
+                opt.value = pid;
+                opt.textContent = `PID ${pid}`;
+                select.appendChild(opt);
+            });
+
+            if (desiredOptions.includes(currentVal)) {
+                select.value = currentVal;
+            } else {
+                select.value = 'active';
+                this.selectedPidToInspect = 'active';
+            }
+        }
+    }
+
+    renderPageTablesView(state) {
+        const tbody = this.dom['page-table-body'];
+        if (!tbody) return;
+        tbody.innerHTML = '';
+
+        const pcbs = state.kernel.pcb_table || [];
+        const runningPcb = state.kernel.running_pcb;
+        const runningPid = runningPcb ? runningPcb.pid.toString() : null;
+
+        let pidToInspect = this.selectedPidToInspect;
+        if (pidToInspect === 'active') {
+            pidToInspect = runningPid;
+        }
+
+        const algoInfo = this.dom['page-replacement-algo-info'];
+        if (algoInfo) {
+            const algo = state.hardware.replacement_algorithm;
+            if (algo && algo.name) {
+                let queueHtml = '';
+                if (algo.queue && algo.queue.length > 0) {
+                    queueHtml = algo.queue.map((fid, idx) => {
+                        const isNextVictim = idx === 0;
+                        return `<span class="replacement-frame-badge ${isNextVictim ? 'next-victim' : ''}" title="${isNextVictim ? 'Next victim for eviction' : ''}">F${fid}</span>`;
+                    }).join(' → ');
+                } else {
+                    queueHtml = '<span style="font-style: italic; opacity: 0.5;">Empty</span>';
+                }
+                algoInfo.innerHTML = `
+                    <div class="replacement-queue-container">
+                        <span class="replacement-queue-title">${algo.name.replace('Scheduler', '')}:</span>
+                        <span class="replacement-queue-items">${queueHtml}</span>
+                    </div>
+                `;
+            } else {
+                algoInfo.innerHTML = '';
+            }
+        }
+
+        if (!pidToInspect) {
+            tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; color: var(--text-muted); padding: 1.5rem;">No active process running</td></tr>';
+            return;
+        }
+
+        const pcb = pcbs.find(p => p.pid.toString() === pidToInspect);
+        if (!pcb || !pcb.page_table || Object.keys(pcb.page_table).length === 0) {
+            tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: var(--text-muted); padding: 1.5rem;">No page table found for PID ${pidToInspect}</td></tr>`;
+            return;
+        }
+
+        const currentPc = state.hardware.cpu_pc;
+        const frameSize = state.hardware.frame_size || 4;
+        const runningPage = (runningPid === pidToInspect && currentPc > -1) ? Math.floor(currentPc / frameSize) : -1;
+
+        const sortedPageIds = Object.keys(pcb.page_table).map(Number).sort((a, b) => a - b);
+
+        sortedPageIds.forEach(pageId => {
+            const entry = pcb.page_table[pageId.toString()];
+            const isCurrentPage = pageId === runningPage;
+
+            const frameIdStr = entry.frame_id !== null ? `Frame ${entry.frame_id}` : '-';
+            const statusClass = entry.valid ? 'valid' : 'invalid';
+            const statusText = entry.valid ? 'VALID' : 'INVALID';
+
+            const refDot = `<span class="dot-badge ${entry.ref ? 'active-ref' : ''}" title="${entry.ref ? 'Referenced' : 'Unreferenced'}"></span>`;
+            const dirtyDot = `<span class="dot-badge ${entry.dirty ? 'active-dirty' : ''}" title="${entry.dirty ? 'Dirty (Modified)' : 'Clean'}"></span>`;
+
+            const tr = document.createElement('tr');
+            if (isCurrentPage) {
+                tr.style.backgroundColor = 'var(--accent-dim)';
+                tr.style.borderLeft = '3px solid var(--accent)';
+            }
+
+            tr.innerHTML = `
+                <td><strong>Page ${pageId}</strong> ${isCurrentPage ? '<span style="font-size: 0.6rem; color: var(--accent); margin-left: 4px;">➤ Active</span>' : ''}</td>
+                <td><span style="font-family: var(--font-data); font-weight: 500;">${frameIdStr}</span></td>
+                <td><span class="status-badge ${statusClass}">${statusText}</span></td>
+                <td>${refDot}</td>
+                <td>${dirtyDot}</td>
+            `;
+            tbody.appendChild(tr);
+        });
     }
 }
 

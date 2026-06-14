@@ -18,11 +18,24 @@ def serialize_pcb(pcb):
     pc = getattr(pcb, 'pc', 0)
     state = getattr(pcb, 'state', None)
     state_str = state.name if state and hasattr(state, 'name') else str(state)
+    
+    page_table_raw = getattr(pcb, 'page_table', None)
+    page_table = {}
+    if page_table_raw:
+        for page_id, entry in page_table_raw.items():
+            page_table[str(page_id)] = {
+                "frame_id": entry.get("Frame ID"),
+                "valid": entry.get("Valid Invalid Bit", False),
+                "ref": entry.get("Reference Bit", False),
+                "dirty": entry.get("Dirty Bit", False)
+            }
+            
     return {
         "pid": pid,
         "base_dir": base_dir,
         "pc": pc,
-        "state": state_str
+        "state": state_str,
+        "page_table": page_table
     }
 
 class BaseKernelAdapter:
@@ -335,6 +348,46 @@ class KernelAdapterV4(KernelAdapterV3):
 class KernelAdapterV5(KernelAdapterV4):
     def get_version(self) -> int:
         return 5
+
+    def get_hardware_info(self) -> dict:
+        info = super().get_hardware_info()
+        cpu_pc = info.get("cpu_pc", -1)
+        
+        if cpu_pc > -1 and hasattr(HARDWARE, 'mmu') and hasattr(HARDWARE.mmu, '_tlb'):
+            frame_size = getattr(HARDWARE.mmu, 'frameSize', 4)
+            page_id = cpu_pc // frame_size
+            offset = cpu_pc % frame_size
+            frame_id = HARDWARE.mmu._tlb.get(page_id)
+            
+            info["mmu_paging"] = True
+            info["mmu_page_id"] = page_id
+            info["mmu_offset"] = offset
+            info["mmu_frame_id"] = frame_id
+            info["frame_size"] = frame_size
+        else:
+            info["mmu_paging"] = False
+
+        memory_manager = getattr(self.kernel, 'memory_manager', None)
+        used_frames = {}
+        if memory_manager and hasattr(memory_manager, '_used_frames'):
+            for fid, val in memory_manager._used_frames.items():
+                pcb, page_id = val
+                used_frames[str(fid)] = {
+                    "pid": pcb.pid,
+                    "page_id": page_id
+                }
+        info["used_frames"] = used_frames
+
+        algorithm = None
+        if memory_manager and hasattr(memory_manager, '_algorithm'):
+            algo_instance = memory_manager._algorithm
+            algorithm = {
+                "name": type(algo_instance).__name__,
+                "queue": list(getattr(algo_instance, '_history_frames', []))
+            }
+        info["replacement_algorithm"] = algorithm
+
+        return info
 
 
 def create_adapter(kernel) -> BaseKernelAdapter:
