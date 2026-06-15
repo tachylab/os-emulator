@@ -126,6 +126,7 @@ class Dispatcher: # Es el encargado de hacer el context switch, guardando el est
         self.load_tlb_with(pcb)
         page_id = pcb.pc // HARDWARE.mmu.frameSize
         pcb.page_table[page_id]['Reference Counter'] += 1
+        pcb.page_table[page_id]['Last Reference'] = HARDWARE.clock.currentTick
 
     def load_tlb_with(self, pcb):
         for page_id in pcb.page_table:
@@ -133,13 +134,15 @@ class Dispatcher: # Es el encargado de hacer el context switch, guardando el est
             HARDWARE.mmu.setPageFrame(page_id, frame_id)
 
     def save(self, pcb): # Guarda el contexto del proceso asociado al PCB dado por parámetro y libera la CPU.
-        page_id = pcb.pc // HARDWARE.mmu.frameSize
-        pcb.page_table[page_id]['Last Reference'] = HARDWARE.clock.currentTick
         pcb.pc = HARDWARE.cpu.pc
         HARDWARE.cpu.pc = -1
 
-    def update_tlb_entry(self, page_id, frame_id):
-        HARDWARE.mmu.setPageFrame(page_id, frame_id)
+    def update_tlb_entry(self, pcb, page_id):
+        HARDWARE.mmu.resetTLB()
+        self.load_tlb_with(pcb)
+        pcb.page_table[page_id]['Last Reference'] = HARDWARE.clock.currentTick
+        print("Soy el proceso " + str(pcb.pid) + " y en la página " + str(page_id) + " tengo el Last Reference " + str(pcb.page_table[page_id]['Last Reference']))
+
 
 
 class Loader: # Es el encargado de cargar programas en memoria y definir la próxima dirección física disponible de memoria.
@@ -177,6 +180,7 @@ class Loader: # Es el encargado de cargar programas en memoria y definir la pró
     def load(self, pcb, id_page_to_load):
         instructions = self._kernel.file_system.read(pcb.path).instructions
         frame = self._kernel.memory_manager.alloc_frame(pcb, id_page_to_load)
+        print("Estoy en el Loader Load, y el Frame ID que me dieron es el " + str(frame['Frame ID']) + ". Soy el proceso " + str(pcb.pid))
         frame_size = HARDWARE.mmu.frameSize
         start_in = frame_size * id_page_to_load
         final_in = min ((start_in + frame_size), len(instructions))
@@ -223,12 +227,24 @@ class MemoryManager: # Es el componente del sistema operativo encargado de admin
             self._free_frames.append(new_frame)
 
     def alloc_frame(self, pcb, page_id):
-        frame = self._free_frames.pop(0) if self._free_frames else self._algorithm.select_victim(self)
+        if self._free_frames:
+            frame = self._free_frames.pop(0)
+            print("Caso feliz: Hay frame libre!")
+        else:
+            print("Caso no feliz: No hay frame libre :(")
+            frame = self._algorithm.select_victim(self)
+            victim_pcb = frame['Used by PCB']
+            victim_page_id = frame['Used by Page ID']
+            victim_pcb.page_table[victim_page_id]['Frame ID'] = None
+            victim_pcb.page_table[victim_page_id]['Valid Invalid Bit'] = False
+
         frame['Used by PCB'] = pcb
         frame['Used by Page ID'] = page_id
         pcb.page_table[page_id]['Valid Invalid Bit'] = True
         pcb.page_table[page_id]['Frame ID'] = frame['Frame ID']
+        print("Lo que cargué en la página " + str(page_id) + " es el Frame ID " + str(pcb.page_table[page_id]['Frame ID']))
         self._used_frames.append(frame)
+
         return frame
 
     def select_victim(self, index_victim):
@@ -238,15 +254,15 @@ class MemoryManager: # Es el componente del sistema operativo encargado de admin
         for page_id in running_pcb.page_table:
             page = running_pcb.page_table[page_id]
             if page['Valid Invalid Bit']:
-                frame = self.used_frame_of_id_page(page_id)
+                frame = self.used_frame_of_id_page(running_pcb, page_id)
                 self._used_frames.remove(frame)
-                self._free_frames.append(frame)
                 page['Valid Invalid Bit'] = False
+                self._free_frames.append(frame)
 
-    def used_frame_of_id_page(self, page_id):
+    def used_frame_of_id_page(self, running_pcb, page_id):
         used_frame = None
         for frame in self._used_frames:
-            if frame['Used by Page ID'] == page_id:
+            if frame['Used by PCB'] == running_pcb and frame['Used by Page ID'] == page_id:
                 used_frame = frame
         return used_frame
 
@@ -382,13 +398,13 @@ class LeastRecentlyUsed(AbstractAlgorithm):
         victim = None
         for frame in used_frames:
             if victim is None:
-                victim = used_frames[frame]
+                victim = frame
             else:
                 actual_victim_pcb = victim['Used by PCB']
                 actual_victim_page_id = victim['Used by Page ID']
                 actual_victim_last_reference = actual_victim_pcb.page_table[actual_victim_page_id]['Last Reference']
 
-                possible_victim = used_frames[frame]
+                possible_victim = frame
                 possible_victim_pcb = possible_victim['Used by PCB']
                 possible_victim_page_id = possible_victim['Used by Page ID']
                 possible_victim_last_reference = possible_victim_pcb.page_table[possible_victim_page_id]['Last Reference']
@@ -396,7 +412,7 @@ class LeastRecentlyUsed(AbstractAlgorithm):
                 if possible_victim_last_reference < actual_victim_last_reference:
                     victim = possible_victim
 
-        index_victim = memory_manager.used_frames.index(victim)
+        index_victim = used_frames.index(victim)
         return memory_manager.select_victim(index_victim)
 
 
@@ -504,8 +520,7 @@ class PageFaultInterruptionHandler(AbstractInterruptionHandler): # Es el Handler
         running_pcb = self.kernel.running_pcb
         id_page_to_load = irq.parameters
         self.kernel.loader.load(running_pcb, id_page_to_load)
-        frame_id = running_pcb.page_table[id_page_to_load]['Frame ID']
-        self.kernel.dispatcher.update_tlb_entry(id_page_to_load, frame_id)
+        self.kernel.dispatcher.update_tlb_entry(running_pcb, id_page_to_load)
 
 
 class StatInterruptionHandler(AbstractInterruptionHandler): # Es el Handler encargado de manejar la interrupción de '#STAT'.
@@ -723,7 +738,7 @@ class Kernel: # Simula el núcleo de un sistema operativo.
         self._loader = Loader(self)
         self._pcb_table = PCBTable()
         self._dispatcher = Dispatcher()
-        self._memory_manager = MemoryManager(FirstInFirstOut())
+        self._memory_manager = MemoryManager(LeastRecentlyUsed())
         self._scheduler = PreemptivePriorityScheduler(self)
         self._running_pcb = None
 
@@ -884,7 +899,7 @@ class Kernel: # Simula el núcleo de un sistema operativo.
 
     def try_load_next_pcb(self): # Trata de cargar el próximo PCB en la Ready Queue si es que hay uno en la misma.
         old_pcb = self.running_pcb
-        self.dispatcher.save(old_pcb)           # IMPORTANTE: Ver de mover esto al context switch. Conceptualmente no debería estar aca.
+        self.dispatcher.save(old_pcb)
 
         if not self.scheduler.is_empty_ready_queue():
             next_pcb = self.scheduler.get_next()

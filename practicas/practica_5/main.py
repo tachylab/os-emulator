@@ -11,7 +11,7 @@ if __name__ == '__main__':
     log.logger.info('Starting G01-DOS')
 
     # Setup our hardware and set memory size to 32 "cells"
-    HARDWARE.setup(8)
+    HARDWARE.setup(12)
 
     # Switch on computer
     HARDWARE.switchOn()
