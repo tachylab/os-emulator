@@ -11,7 +11,7 @@ if __name__ == '__main__':
     log.logger.info('Starting G01-DOS')
 
     # Setup our hardware and set memory size to 32 "cells"
-    HARDWARE.setup(12)
+    HARDWARE.setup(8)
 
     # Switch on computer
     HARDWARE.switchOn()
@@ -19,7 +19,7 @@ if __name__ == '__main__':
     # New create the Operative System Kernel
     kernel = Kernel()
 
-    # Start the GUI server
+    # Start the GUI server  
     gui_server.run_in_background(kernel)
 
     # Ahora vamos a intentar ejecutar 3 programas a la vez

@@ -120,11 +120,21 @@ class PCBTable: # Es la estructura que almacena todos los PCBs existentes del Ke
 
 class Dispatcher: # Es el encargado de hacer el context switch, guardando el estado del proceso actual y cargando el del próximo a ejecutarse en la CPU.
 
+    def __init__(self, kernel):
+        self._kernel = kernel
+
     def load(self, pcb): # Carga el contexto del proceso asociado al PCB dado por parámetro para poder continuar su ejecución.
         HARDWARE.cpu.pc = pcb.pc
         HARDWARE.mmu.resetTLB()
+        page_to_load = pcb.pc // HARDWARE.mmu.frameSize
+        pcb.page_table[page_to_load]['Reference Counter'] += 1                       # Se actualiza el contador de referencias (usado por LFU).
+
         for page_id in pcb.page_table:
             HARDWARE.mmu.setPageFrame(page_id, pcb.page_table[page_id]['Frame ID'])
+
+        if HARDWARE.mmu._tlb[page_to_load] is None:
+            self._kernel.loader.load(pcb, page_to_load)
+
 
     def save(self, pcb): # Guarda el contexto del proceso asociado al PCB dado por parámetro y libera la CPU.
         pcb.pc = HARDWARE.cpu.pc
@@ -158,10 +168,13 @@ class Loader: # Es el encargado de cargar programas en memoria y definir la pró
     def create_page_table(self, prog_size): # Carga todas las instrucciones del programa dado de forma secuencial en memoria.
         needed_frames = self._kernel.memory_manager.needed_frames(prog_size)
         page_table = {}
-
         for page_id in range(0, needed_frames):
-            page_table[page_id] = {'Frame ID' : None, 'Valid Invalid Bit' : False, 'Last Reference' : None, 'Reference Bit' : False, 'Dirty Bit' : False}
-
+            page_table[page_id] = {'Frame ID': None,
+                                   'Valid Invalid Bit': False,
+                                   'Last Reference': None,
+                                   'Reference Bit': False,
+                                   'Reference Counter': 0,
+                                   'Dirty Bit': False}
         return page_table
 
     def load(self, pcb, page_to_load):
@@ -178,7 +191,7 @@ class Loader: # Es el encargado de cargar programas en memoria y definir la pró
             HARDWARE.memory.write(physical_addr, instruction)
             self.memory_map[physical_addr] = pcb.pid
 
-        pcb.page_table[page_to_load]['Last Reference'] = HARDWARE.clock.currentTick  # Se actualiza el tick de last reference (usado por LRU)
+        pcb.page_table[page_to_load]['Last Reference'] = HARDWARE.clock.currentTick  # Se actualiza el tick de last reference (usado por LRU).
 
 
 
@@ -203,33 +216,33 @@ class MemoryManager: # Es el componente del sistema operativo encargado de admin
 
     def __init__(self, algorithm):
         # Se asignan los valores necesarios a los atributos del MemoryManager para su instanciación.
-        self._frames = self.initialize_frames()         # Es la lista de los frames disponibles de la memoria principal.
-        self._used_frames = {} # Contiene pares (frame_id : (pcb, page_id))
-        self._algorithm = algorithm
+        self._free_frames = []                              # Es la lista de los frames disponibles de la memoria principal.
+        self._used_frames = []                              # Contiene pares (frame_id : (pcb, page_id))
+        self._algorithm  = algorithm
+        self.initialize_free_frames()
 
-    def initialize_frames(self): # Inicializa la lista de frames disponibles en la memoria principal.
+    def initialize_free_frames(self): # Inicializa la lista de frames disponibles en la memoria principal.
         frame_amount = HARDWARE.memory.size // HARDWARE.mmu.frameSize
-        return list(range(frame_amount))
+        for frame_id in range(0, frame_amount):
+            new_frame = {'Frame ID': frame_id, 'Used by PCB': None, 'Used by Page ID': None}
+            self._free_frames.append(new_frame)
 
-    def alloc_frame(self, pcb, page_id): # Devuelve un el frame_id de un frame libre para ser utilizado
-        if self._frames:
-            frame_id = self._frames.pop(0)
-            self._used_frames[frame_id] = (pcb, page_id)
-            pcb.page_table[page_id]['Valid Invalid Bit'] = True
-            pcb.page_table[page_id]['Frame ID'] = frame_id
-        else:
-            frame_id = self._algorithm.select_victim()
-            self._used_frames[frame_id] = (pcb, page_id)
-            pcb.page_table[page_id]['Valid Invalid Bit'] = True
-            pcb.page_table[page_id]['Frame ID'] = frame_id
-        return frame_id
+    def alloc_frame(self, pcb, page_id):
+        frame = self._free_frames.pop(0) if self._free_frames else self._algorithm.select_victim(self)
+        frame['Used by PCB'] = pcb
+        frame['Used by Page ID'] = page_id
+        pcb.page_table[page_id]['Valid Invalid Bit'] = True
+        pcb.page_table[page_id]['Frame ID'] = frame['Frame ID']
+        self._used_frames.append(frame)
+        return frame
+
+    def select_victim(self, index_victim):
+        return self._used_frames.pop(index_victim)
 
     def free_frames(self, frames_list): # Añade la lista de frames dada por parámetro en la lista de frames disponibles.
-        for frame_id in frames_list:
+        for frame_id in frames_list:             # IMPORTANTE: Revisar esto porque seguramente está eliminando mal. Cambió la representación.
             if frame_id in self._used_frames:
                 del self._used_frames[frame_id]
-            if hasattr(self._algorithm, 'remove'):
-                self._algorithm.remove(frame_id)
         self._frames.extend(frames_list)
 
     def needed_frames(self, amount): # Describe la cantidad de frames que se necesitan para la cantidad de instrucciones dada por parámetro.
@@ -345,42 +358,22 @@ class IoDeviceController: # Es el encargado de representar al controlador de un 
 
 class AbstractAlgorithm:
 
-    def __init__(self, kernel):
-        self._history_frames = []
-        self._kernel = kernel
-
-    def entry(self, frame_id):
-        pass
-
-    def select_victim(self):
-        pass
-
-    def remove(self, frame_id):
+    def select_victim(self, memory_manager):
         pass
 
 
 
 class FirstInFirstOut(AbstractAlgorithm):
 
-    def entry(self, frame_id):
-        self._history_frames.append(frame_id)
-
-    def select_victim(self):
-        return self._history_frames.pop(0)
-
-    def remove(self, frame_id):
-        if frame_id in self._history_frames:
-            self._history_frames.remove(frame_id)
+    def select_victim(self, memory_manager):
+        return memory_manager.select_victim(0)
 
 
 
 class LeastRecentlyUsed(AbstractAlgorithm):
 
-    def entry(self, frame_id):
-        pass # Ver qué podría hacer.
-
-    def select_victim(self):
-        used_frames = self._kernel.memory_manager.used_frames
+    def select_victim(self, memory_manager):
+        used_frames = memory_manager.used_frames
         victim = None
 
         for frame_id in used_frames:
@@ -395,23 +388,26 @@ class LeastRecentlyUsed(AbstractAlgorithm):
                     victim = (frame_id, last_reference_actual)
         return victim[0]
 
-    def remove(self, frame_id):
+
+
+class SecondChance():
+
+    def select_victim(self, memory_manager):
         pass
 
 
 
-# class SecondChance():
+class LeastFrequentlyUsed(AbstractAlgorithm):
+
+    def select_victim(self, memory_manager):
+        pass
 
 
 
+class MostFrequentlyUsed():
 
-# class LeastFrequentlyUsed():
-
-
-
-
-# class MostFrequentlyUsed():
-
+    def select_victim(self, memory_manager):
+        pass
 
 
 
@@ -514,7 +510,8 @@ class PageFaultInterruptionHandler(AbstractInterruptionHandler): # Es el Handler
     def execute(self, irq):
         pcb = self.kernel.running_pcb
         page_to_load_id = irq.parameters
-        self.kernel.loader.load(pcb, page_to_load_id)
+        self.kernel.dispatcher.load(pcb)
+        # self.kernel.loader.load(pcb, page_to_load_id)
         HARDWARE.mmu.setPageFrame(page_to_load_id, pcb.page_table[page_to_load_id]['Frame ID'])
         pcb.page_table[page_to_load_id]['Last Reference'] = HARDWARE.clock.currentTick
 
@@ -734,8 +731,8 @@ class Kernel: # Simula el núcleo de un sistema operativo.
         self._io_device_controller = IoDeviceController(HARDWARE.ioDevice)
         self._loader = Loader(self)
         self._pcb_table = PCBTable()
-        self._dispatcher = Dispatcher()
-        self._memory_manager = MemoryManager(LeastRecentlyUsed(self))
+        self._dispatcher = Dispatcher(self)
+        self._memory_manager = MemoryManager(FirstInFirstOut(self))
         self._scheduler = PreemptivePriorityScheduler(self)
         self._running_pcb = None
 
