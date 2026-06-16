@@ -126,7 +126,6 @@ class Dispatcher: # Es el encargado de hacer el context switch, guardando el est
         self.load_tlb_with(pcb)
         page_id = pcb.pc // HARDWARE.mmu.frameSize
         pcb.page_table[page_id]['Reference Counter'] += 1
-        pcb.page_table[page_id]['Last Reference'] = HARDWARE.clock.currentTick
 
     def load_tlb_with(self, pcb):
         for page_id in pcb.page_table:
@@ -134,14 +133,16 @@ class Dispatcher: # Es el encargado de hacer el context switch, guardando el est
             HARDWARE.mmu.setPageFrame(page_id, frame_id)
 
     def save(self, pcb): # Guarda el contexto del proceso asociado al PCB dado por parámetro y libera la CPU.
+        if pcb.state != StatePCB.TERMINATED:
+            page_id = pcb.pc // HARDWARE.mmu.frameSize
+            pcb.page_table[page_id]['Last Reference'] = HARDWARE.clock.currentTick
+            print("Save: Soy el proceso " + str(pcb.pid) + " y en la página " + str(page_id) + " tengo el Last Reference " + str(pcb.page_table[page_id]['Last Reference']))
         pcb.pc = HARDWARE.cpu.pc
         HARDWARE.cpu.pc = -1
 
-    def update_tlb_entry(self, pcb, page_id):
+    def update_tlb_entry(self, pcb):
         HARDWARE.mmu.resetTLB()
         self.load_tlb_with(pcb)
-        pcb.page_table[page_id]['Last Reference'] = HARDWARE.clock.currentTick
-        print("Soy el proceso " + str(pcb.pid) + " y en la página " + str(page_id) + " tengo el Last Reference " + str(pcb.page_table[page_id]['Last Reference']))
 
 
 
@@ -237,6 +238,8 @@ class MemoryManager: # Es el componente del sistema operativo encargado de admin
             victim_page_id = frame['Used by Page ID']
             victim_pcb.page_table[victim_page_id]['Frame ID'] = None
             victim_pcb.page_table[victim_page_id]['Valid Invalid Bit'] = False
+            victim_pcb.page_table[victim_page_id]['Last Reference'] = None
+            # TODO: Aca definir qué hacen los otros campos relacionados a los otros algoritmos cuando se libera un frame de un proceso cargado en memoria.
 
         frame['Used by PCB'] = pcb
         frame['Used by Page ID'] = page_id
@@ -256,7 +259,12 @@ class MemoryManager: # Es el componente del sistema operativo encargado de admin
             if page['Valid Invalid Bit']:
                 frame = self.used_frame_of_id_page(running_pcb, page_id)
                 self._used_frames.remove(frame)
+                page['Frame ID'] = None
                 page['Valid Invalid Bit'] = False
+                page['Last Reference'] = None
+                # TODO: Aca definir qué hacen los otros campos relacionados a los otros algoritmos cuando se liberan los frames de un proceso cargado en memoria.
+                frame['Used by PCB'] = None
+                frame['Used by Page ID'] = None
                 self._free_frames.append(frame)
 
     def used_frame_of_id_page(self, running_pcb, page_id):
@@ -408,7 +416,7 @@ class LeastRecentlyUsed(AbstractAlgorithm):
                 possible_victim_pcb = possible_victim['Used by PCB']
                 possible_victim_page_id = possible_victim['Used by Page ID']
                 possible_victim_last_reference = possible_victim_pcb.page_table[possible_victim_page_id]['Last Reference']
-
+                print("El PCB victima es " + str(possible_victim_pcb.pid) + " y su página es " + str(possible_victim_page_id) + " y su Last Reference es " + str(possible_victim_last_reference))
                 if possible_victim_last_reference < actual_victim_last_reference:
                     victim = possible_victim
 
@@ -417,7 +425,7 @@ class LeastRecentlyUsed(AbstractAlgorithm):
 
 
 
-class SecondChance():
+class SecondChance(AbstractAlgorithm):
 
     def select_victim(self, memory_manager):
         pass
@@ -431,7 +439,7 @@ class LeastFrequentlyUsed(AbstractAlgorithm):
 
 
 
-class MostFrequentlyUsed():
+class MostFrequentlyUsed(AbstractAlgorithm):
 
     def select_victim(self, memory_manager):
         pass
@@ -519,8 +527,16 @@ class PageFaultInterruptionHandler(AbstractInterruptionHandler): # Es el Handler
     def execute(self, irq):
         running_pcb = self.kernel.running_pcb
         id_page_to_load = irq.parameters
+
+        if id_page_to_load != 0:
+            id_page_last_active = id_page_to_load - 1
+            page_last_active = running_pcb.page_table[id_page_last_active]
+            page_last_active['Last Reference'] = HARDWARE.clock.currentTick
+            print("PageFault: Soy el proceso " + str(running_pcb.pid) + " y en la página " + str(id_page_last_active) + " tengo el Last Reference " + str(page_last_active['Last Reference']))
+
         self.kernel.loader.load(running_pcb, id_page_to_load)
-        self.kernel.dispatcher.update_tlb_entry(running_pcb, id_page_to_load)
+        self.kernel.dispatcher.update_tlb_entry(running_pcb)
+
 
 
 class StatInterruptionHandler(AbstractInterruptionHandler): # Es el Handler encargado de manejar la interrupción de '#STAT'.
