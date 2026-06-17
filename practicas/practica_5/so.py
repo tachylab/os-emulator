@@ -125,7 +125,6 @@ class Dispatcher: # Es el encargado de hacer el context switch, guardando el est
         self.update_tlb_entry(pcb)
         page_id = pcb.pc // HARDWARE.mmu.frameSize
         pcb.page_table[page_id]['Reference Bit'] = True
-        print("Save: El proceso " + str(pcb.pid) + " en la página " + str(page_id) + " tiene el Reference Bit " + str(pcb.page_table[page_id]['Reference Bit']))
 
     def update_tlb_entry(self, pcb):
         HARDWARE.mmu.resetTLB()
@@ -182,7 +181,6 @@ class Loader: # Es el encargado de cargar programas en memoria y definir la pró
     def load(self, pcb, id_page_to_load):
         instructions = self._kernel.file_system.read(pcb.path).instructions
         frame = self._kernel.memory_manager.alloc_frame(pcb, id_page_to_load)
-        print("Loader load: El proceso " + str(pcb.pid) + " recibió el Frame ID " + str(frame['Frame ID']) + " para cargar en memoria.")
         frame_size = HARDWARE.mmu.frameSize
         start_in = frame_size * id_page_to_load
         final_in = min ((start_in + frame_size), len(instructions))
@@ -231,9 +229,7 @@ class MemoryManager: # Es el componente del sistema operativo encargado de admin
     def alloc_frame(self, pcb, page_id):
         if self._free_frames:
             frame = self._free_frames.pop(0)
-            print("MM Alloc Frame: Hay frame libre")
         else:
-            print("MM Alloc Frame: No hay frame libre")
             frame = self._algorithm.select_victim(self)
             victim_pcb = frame['Used by PCB']
             victim_page_id = frame['Used by Page ID']
@@ -248,7 +244,6 @@ class MemoryManager: # Es el componente del sistema operativo encargado de admin
         frame['Used by Page ID'] = page_id
         pcb.page_table[page_id]['Valid Invalid Bit'] = True
         pcb.page_table[page_id]['Frame ID'] = frame['Frame ID']
-        print("MM Alloc Frame: El proceso " + str(pcb.pid) + " cargó en su página " + str(page_id) + " el Frame ID " + str(pcb.page_table[page_id]['Frame ID']))
         self._used_frames.append(frame)
 
         return frame
@@ -599,7 +594,6 @@ class PageFaultInterruptionHandler(AbstractInterruptionHandler): # Es el Handler
 
     def update_state_of(self, pcb, page_id):
         pcb.page_table[page_id]['Reference Bit'] = True
-        print("Page Fault: El proceso " + str(pcb.pid) + " en la página " + str(page_id) + " tiene el Reference Bit " + str(pcb.page_table[page_id]['Reference Bit']))
         if page_id != 0:
             previous_page_id = page_id - 1
             pcb.page_table[previous_page_id]['Reference Counter'] += 1
