@@ -19,7 +19,7 @@ if __name__ == '__main__':
     # New create the Operative System Kernel
     kernel = Kernel()
 
-    # Start the GUI server
+    # Start the GUI server  
     gui_server.run_in_background(kernel)
 
     # Ahora vamos a intentar ejecutar 3 programas a la vez
