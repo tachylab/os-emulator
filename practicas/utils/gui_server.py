@@ -24,10 +24,12 @@ def serialize_pcb(pcb):
     if page_table_raw:
         for page_id, entry in page_table_raw.items():
             page_table[str(page_id)] = {
-                "frame_id": entry.get("Frame ID"),
-                "valid": entry.get("Valid Invalid Bit", False),
-                "ref": entry.get("Reference Bit", False),
-                "dirty": entry.get("Dirty Bit", False)
+                "frame_id": entry['Frame ID'],
+                "valid": entry['Valid Invalid Bit'],
+                "last_ref": entry['Last Reference'],
+                "ref_bit": entry['Reference Bit'],
+                "ref_counter": entry['Reference Counter'],
+                "dirty": entry['Dirty Bit']
             }
             
     return {
@@ -370,11 +372,10 @@ class KernelAdapterV5(KernelAdapterV4):
         memory_manager = getattr(self.kernel, 'memory_manager', None)
         used_frames = {}
         if memory_manager and hasattr(memory_manager, '_used_frames'):
-            for fid, val in memory_manager._used_frames.items():
-                pcb, page_id = val
-                used_frames[str(fid)] = {
-                    "pid": pcb.pid,
-                    "page_id": page_id
+            for frame in memory_manager._used_frames:
+                used_frames[str(frame['Frame ID'])] = {
+                    "pid": frame['Used by PCB'].pid,
+                    "page_id": frame['Used by Page ID']
                 }
         info["used_frames"] = used_frames
 
@@ -383,7 +384,6 @@ class KernelAdapterV5(KernelAdapterV4):
             algo_instance = memory_manager._algorithm
             algorithm = {
                 "name": type(algo_instance).__name__,
-                "queue": list(getattr(algo_instance, '_history_frames', []))
             }
         info["replacement_algorithm"] = algorithm
 

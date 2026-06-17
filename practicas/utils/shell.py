@@ -368,7 +368,7 @@ class Shell:
                 self._print("Command 'free' only available in version 4+.")
                 return
             
-            free_frames = self.kernel.memory_manager._frames
+            free_frames = self.kernel.memory_manager._free_frames
             frame_size = HARDWARE.mmu.frameSize
             total_free_cells = len(free_frames) * frame_size
             
