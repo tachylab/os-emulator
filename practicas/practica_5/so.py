@@ -123,8 +123,6 @@ class Dispatcher: # Es el encargado de hacer el context switch, guardando el est
     def load(self, pcb): # Carga el contexto del proceso asociado al PCB dado por parámetro para poder continuar su ejecución.
         HARDWARE.cpu.pc = pcb.pc
         self.update_tlb_entry(pcb)
-        page_id = pcb.pc // HARDWARE.mmu.frameSize
-        pcb.page_table[page_id]['Reference Counter'] += 1
 
     def update_tlb_entry(self, pcb):
         HARDWARE.mmu.resetTLB()
@@ -138,11 +136,12 @@ class Dispatcher: # Es el encargado de hacer el context switch, guardando el est
     def save(self, pcb): # Guarda el contexto del proceso asociado al PCB dado por parámetro y libera la CPU.
         pcb.pc = HARDWARE.cpu.pc
         HARDWARE.cpu.pc = -1
+        page_id = pcb.pc // HARDWARE.mmu.frameSize
 
         if pcb.state != StatePCB.TERMINATED:
-            page_id = pcb.pc // HARDWARE.mmu.frameSize
+            pcb.page_table[page_id]['Reference Counter'] += 1
             pcb.page_table[page_id]['Last Reference'] = HARDWARE.clock.currentTick
-            print("Save: El proceso " + str(pcb.pid) + " en la página " + str(page_id) + " tiene el Last Reference " + str(pcb.page_table[page_id]['Last Reference']))
+            print("Save: El proceso " + str(pcb.pid) + " en la página " + str(page_id) + " tiene el Reference Counter " + str(pcb.page_table[page_id]['Reference Counter']))
 
 
 
@@ -404,7 +403,6 @@ class LeastRecentlyUsed(AbstractAlgorithm):
     def select_victim(self, memory_manager):
         used_frames = memory_manager.used_frames
         victim = None
-        print("LRU: En Used Frames hay " + str(len(used_frames)))
         for frame in used_frames:
             if victim is None:
                 victim = frame
@@ -413,13 +411,62 @@ class LeastRecentlyUsed(AbstractAlgorithm):
                 actual_victim_page_id = victim['Used by Page ID']
                 actual_victim_last_reference = actual_victim_pcb.page_table[actual_victim_page_id]['Last Reference']
 
-                possible_victim = frame
-                possible_victim_pcb = possible_victim['Used by PCB']
-                possible_victim_page_id = possible_victim['Used by Page ID']
+                possible_victim_pcb = frame['Used by PCB']
+                possible_victim_page_id = frame['Used by Page ID']
                 possible_victim_last_reference = possible_victim_pcb.page_table[possible_victim_page_id]['Last Reference']
-                print("LRU: La victima elegida es el PCB " + str(possible_victim_pcb.pid) + " y su página es " + str(possible_victim_page_id) + " y su Last Reference es " + str(possible_victim_last_reference))
+
                 if possible_victim_last_reference < actual_victim_last_reference:
-                    victim = possible_victim
+                    victim = frame
+
+        index_victim = used_frames.index(victim)
+        return memory_manager.select_victim(index_victim)
+
+
+
+class LeastFrequentlyUsed(AbstractAlgorithm):
+
+    def select_victim(self, memory_manager):
+        used_frames = memory_manager.used_frames
+        victim = None
+        for frame in used_frames:
+            if victim is None:
+                victim = frame
+            else:
+                actual_victim_pcb = victim['Used by PCB']
+                actual_victim_page_id = victim['Used by Page ID']
+                actual_victim_reference_counter = actual_victim_pcb.page_table[actual_victim_page_id]['Reference Counter']
+
+                possible_victim_pcb = frame['Used by PCB']
+                possible_victim_page_id = frame['Used by Page ID']
+                possible_victim_reference_counter = possible_victim_pcb.page_table[possible_victim_page_id]['Reference Counter']
+
+                if possible_victim_reference_counter < actual_victim_reference_counter:
+                    victim = frame
+
+        index_victim = used_frames.index(victim)
+        return memory_manager.select_victim(index_victim)
+
+
+
+class MostFrequentlyUsed(AbstractAlgorithm):
+
+    def select_victim(self, memory_manager):
+        used_frames = memory_manager.used_frames
+        victim = None
+        for frame in used_frames:
+            if victim is None:
+                victim = frame
+            else:
+                actual_victim_pcb = victim['Used by PCB']
+                actual_victim_page_id = victim['Used by Page ID']
+                actual_victim_reference_counter = actual_victim_pcb.page_table[actual_victim_page_id]['Reference Counter']
+
+                possible_victim_pcb = frame['Used by PCB']
+                possible_victim_page_id = frame['Used by Page ID']
+                possible_victim_reference_counter = possible_victim_pcb.page_table[possible_victim_page_id]['Reference Counter']
+
+                if possible_victim_reference_counter > actual_victim_reference_counter:
+                    victim = frame
 
         index_victim = used_frames.index(victim)
         return memory_manager.select_victim(index_victim)
@@ -427,20 +474,6 @@ class LeastRecentlyUsed(AbstractAlgorithm):
 
 
 class SecondChance(AbstractAlgorithm):
-
-    def select_victim(self, memory_manager):
-        pass
-
-
-
-class LeastFrequentlyUsed(AbstractAlgorithm):
-
-    def select_victim(self, memory_manager):
-        pass
-
-
-
-class MostFrequentlyUsed(AbstractAlgorithm):
 
     def select_victim(self, memory_manager):
         pass
@@ -528,15 +561,16 @@ class PageFaultInterruptionHandler(AbstractInterruptionHandler): # Es el Handler
     def execute(self, irq):
         running_pcb = self.kernel.running_pcb
         id_page_to_load = irq.parameters
-        self.update_last_reference(running_pcb, id_page_to_load)
+        self.update_state_of(running_pcb, id_page_to_load)
         self.kernel.loader.load(running_pcb, id_page_to_load)
         self.kernel.dispatcher.update_tlb_entry(running_pcb)
 
-    def update_last_reference(self, pcb, page_id):
+    def update_state_of(self, pcb, page_id):
         if page_id != 0:
             previous_page_id = page_id - 1
+            pcb.page_table[previous_page_id]['Reference Counter'] += 1
             pcb.page_table[previous_page_id]['Last Reference'] = HARDWARE.clock.currentTick - 1
-            print("Page Fault: El proceso " + str(pcb.pid) + " en la página " + str(previous_page_id) + " tiene el Last Reference " + str(pcb.page_table[previous_page_id]['Last Reference']))
+            print("Page Fault: El proceso " + str(pcb.pid) + " en la página " + str(previous_page_id) + " tiene el Reference Counter " + str(pcb.page_table[previous_page_id]['Reference Counter']))
 
 
 
@@ -755,7 +789,7 @@ class Kernel: # Simula el núcleo de un sistema operativo.
         self._loader = Loader(self)
         self._pcb_table = PCBTable()
         self._dispatcher = Dispatcher()
-        self._memory_manager = MemoryManager(FirstInFirstOut())
+        self._memory_manager = MemoryManager(LeastFrequentlyUsed())
         self._scheduler = PreemptivePriorityScheduler(self)
         self._running_pcb = None
 
