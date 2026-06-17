@@ -125,6 +125,7 @@ class Dispatcher: # Es el encargado de hacer el context switch, guardando el est
         self.update_tlb_entry(pcb)
         page_id = pcb.pc // HARDWARE.mmu.frameSize
         pcb.page_table[page_id]['Reference Bit'] = True
+        print("Save: El proceso " + str(pcb.pid) + " en la página " + str(page_id) + " tiene el Reference Bit " + str(pcb.page_table[page_id]['Reference Bit']))
 
     def update_tlb_entry(self, pcb):
         HARDWARE.mmu.resetTLB()
@@ -143,7 +144,6 @@ class Dispatcher: # Es el encargado de hacer el context switch, guardando el est
         if pcb.state != StatePCB.TERMINATED:
             pcb.page_table[page_id]['Reference Counter'] += 1
             pcb.page_table[page_id]['Last Reference'] = HARDWARE.clock.currentTick
-            print("Save: El proceso " + str(pcb.pid) + " en la página " + str(page_id) + " tiene el Reference Bit " + str(pcb.page_table[page_id]['Reference Bit']))
 
 
 
@@ -511,6 +511,7 @@ class SecondChance(AbstractAlgorithm):
         return victim
 
 
+
 class AbstractInterruptionHandler: # Es el protocolo común de cada Handlers asociado a cada Interrupción.
 
     def __init__(self, kernel):
@@ -597,11 +598,12 @@ class PageFaultInterruptionHandler(AbstractInterruptionHandler): # Es el Handler
         self.kernel.dispatcher.update_tlb_entry(running_pcb)
 
     def update_state_of(self, pcb, page_id):
+        pcb.page_table[page_id]['Reference Bit'] = True
+        print("Page Fault: El proceso " + str(pcb.pid) + " en la página " + str(page_id) + " tiene el Reference Bit " + str(pcb.page_table[page_id]['Reference Bit']))
         if page_id != 0:
             previous_page_id = page_id - 1
             pcb.page_table[previous_page_id]['Reference Counter'] += 1
             pcb.page_table[previous_page_id]['Last Reference'] = HARDWARE.clock.currentTick - 1
-            print("Page Fault: El proceso " + str(pcb.pid) + " en la página " + str(previous_page_id) + " tiene el Reference Counter " + str(pcb.page_table[previous_page_id]['Reference Counter']))
 
 
 
@@ -820,7 +822,7 @@ class Kernel: # Simula el núcleo de un sistema operativo.
         self._loader = Loader(self)
         self._pcb_table = PCBTable()
         self._dispatcher = Dispatcher()
-        self._memory_manager = MemoryManager(MostFrequentlyUsed())
+        self._memory_manager = MemoryManager(SecondChance())
         self._scheduler = PreemptivePriorityScheduler(self)
         self._running_pcb = None
 
