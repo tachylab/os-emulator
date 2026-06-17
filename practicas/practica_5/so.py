@@ -123,6 +123,8 @@ class Dispatcher: # Es el encargado de hacer el context switch, guardando el est
     def load(self, pcb): # Carga el contexto del proceso asociado al PCB dado por parámetro para poder continuar su ejecución.
         HARDWARE.cpu.pc = pcb.pc
         self.update_tlb_entry(pcb)
+        page_id = pcb.pc // HARDWARE.mmu.frameSize
+        pcb.page_table[page_id]['Reference Bit'] = True
 
     def update_tlb_entry(self, pcb):
         HARDWARE.mmu.resetTLB()
@@ -141,7 +143,7 @@ class Dispatcher: # Es el encargado de hacer el context switch, guardando el est
         if pcb.state != StatePCB.TERMINATED:
             pcb.page_table[page_id]['Reference Counter'] += 1
             pcb.page_table[page_id]['Last Reference'] = HARDWARE.clock.currentTick
-            print("Save: El proceso " + str(pcb.pid) + " en la página " + str(page_id) + " tiene el Reference Counter " + str(pcb.page_table[page_id]['Reference Counter']))
+            print("Save: El proceso " + str(pcb.pid) + " en la página " + str(page_id) + " tiene el Reference Bit " + str(pcb.page_table[page_id]['Reference Bit']))
 
 
 
@@ -238,7 +240,9 @@ class MemoryManager: # Es el componente del sistema operativo encargado de admin
             victim_pcb.page_table[victim_page_id]['Frame ID'] = None
             victim_pcb.page_table[victim_page_id]['Valid Invalid Bit'] = False
             victim_pcb.page_table[victim_page_id]['Last Reference'] = None
-            # TODO: Aca definir qué hacen los otros campos relacionados a los otros algoritmos cuando se libera un frame de un proceso cargado en memoria.
+            victim_pcb.page_table[victim_page_id]['Reference Bit'] = False
+            victim_pcb.page_table[victim_page_id]['Reference Counter'] = 0
+            victim_pcb.page_table[victim_page_id]['Dirty Bit'] = False
 
         frame['Used by PCB'] = pcb
         frame['Used by Page ID'] = page_id
@@ -261,7 +265,9 @@ class MemoryManager: # Es el componente del sistema operativo encargado de admin
                 page['Frame ID'] = None
                 page['Valid Invalid Bit'] = False
                 page['Last Reference'] = None
-                # TODO: Aca definir qué hacen los otros campos relacionados a los otros algoritmos cuando se liberan los frames de un proceso cargado en memoria.
+                page['Reference Bit'] = False
+                page['Reference Counter'] = 0
+                page['Dirty Bit'] = False
                 frame['Used by PCB'] = None
                 frame['Used by Page ID'] = None
                 self._free_frames.append(frame)
@@ -403,6 +409,7 @@ class LeastRecentlyUsed(AbstractAlgorithm):
     def select_victim(self, memory_manager):
         used_frames = memory_manager.used_frames
         victim = None
+
         for frame in used_frames:
             if victim is None:
                 victim = frame
@@ -428,6 +435,7 @@ class LeastFrequentlyUsed(AbstractAlgorithm):
     def select_victim(self, memory_manager):
         used_frames = memory_manager.used_frames
         victim = None
+
         for frame in used_frames:
             if victim is None:
                 victim = frame
@@ -453,6 +461,7 @@ class MostFrequentlyUsed(AbstractAlgorithm):
     def select_victim(self, memory_manager):
         used_frames = memory_manager.used_frames
         victim = None
+
         for frame in used_frames:
             if victim is None:
                 victim = frame
@@ -476,8 +485,30 @@ class MostFrequentlyUsed(AbstractAlgorithm):
 class SecondChance(AbstractAlgorithm):
 
     def select_victim(self, memory_manager):
-        pass
+        used_frames = memory_manager.used_frames
+        victim = self.find_first_invalid_reference_frame(used_frames)
 
+        if victim is None:
+            victim = self.find_first_invalid_reference_frame(used_frames)
+
+        index_victim = used_frames.index(victim)
+        return memory_manager.select_victim(index_victim)
+
+    def find_first_invalid_reference_frame(self, used_frames):
+        victim = None
+
+        for frame in used_frames:
+            actual_pcb = frame['Used by PCB']
+            actual_page_id = frame['Used by Page ID']
+            actual_reference_bit = actual_pcb.page_table[actual_page_id]['Reference Bit']
+
+            if not actual_reference_bit:
+                victim = frame
+                break
+            else:
+                actual_pcb.page_table[actual_page_id]['Reference Bit'] = False
+
+        return victim
 
 
 class AbstractInterruptionHandler: # Es el protocolo común de cada Handlers asociado a cada Interrupción.
@@ -789,7 +820,7 @@ class Kernel: # Simula el núcleo de un sistema operativo.
         self._loader = Loader(self)
         self._pcb_table = PCBTable()
         self._dispatcher = Dispatcher()
-        self._memory_manager = MemoryManager(LeastFrequentlyUsed())
+        self._memory_manager = MemoryManager(MostFrequentlyUsed())
         self._scheduler = PreemptivePriorityScheduler(self)
         self._running_pcb = None
 
