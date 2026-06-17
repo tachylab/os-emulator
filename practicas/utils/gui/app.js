@@ -204,7 +204,7 @@ class SimulatorApp {
             if (command) {
                 if (this.commandHistory.length === 0 || this.commandHistory[this.commandHistory.length - 1] !== command) {
                     this.commandHistory.push(command);
-                    if (this.commandHistory.length > 3) this.commandHistory.shift();
+                    if (this.commandHistory.length > 50) this.commandHistory.shift();
                 }
                 this.historyIndex = this.commandHistory.length;
 
@@ -970,8 +970,9 @@ class SimulatorApp {
             const statusClass = entry.valid ? 'valid' : 'invalid';
             const statusText = entry.valid ? 'VALID' : 'INVALID';
 
-            const refDot = `<span class="dot-badge ${entry.ref ? 'active-ref' : ''}" title="${entry.ref ? 'Referenced' : 'Unreferenced'}"></span>`;
+            const refDot = `<span class="dot-badge ${entry.ref_bit ? 'active-ref' : ''}" title="${entry.ref_bit ? 'Referenced' : 'Unreferenced'}"></span>`;
             const dirtyDot = `<span class="dot-badge ${entry.dirty ? 'active-dirty' : ''}" title="${entry.dirty ? 'Dirty (Modified)' : 'Clean'}"></span>`;
+            const lastRefStr = entry.last_ref !== null ? entry.last_ref : '-';
 
             const tr = document.createElement('tr');
             if (isCurrentPage) {
@@ -985,6 +986,8 @@ class SimulatorApp {
                 <td><span class="status-badge ${statusClass}">${statusText}</span></td>
                 <td>${refDot}</td>
                 <td>${dirtyDot}</td>
+                <td style="text-align: center; font-family: var(--font-data);">${entry.ref_counter}</td>
+                <td style="text-align: center; font-family: var(--font-data);">${lastRefStr}</td>
             `;
             tbody.appendChild(tr);
         });

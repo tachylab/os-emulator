@@ -382,8 +382,37 @@ class KernelAdapterV5(KernelAdapterV4):
         algorithm = None
         if memory_manager and hasattr(memory_manager, '_algorithm'):
             algo_instance = memory_manager._algorithm
+            algo_name = type(algo_instance).__name__
+            queue = []
+            if hasattr(memory_manager, '_used_frames'):
+                used_f = list(memory_manager._used_frames)
+                if algo_name in ['FirstInFirstOut', 'SecondChance']:
+                    queue = [f['Frame ID'] for f in used_f]
+                elif algo_name == 'LeastRecentlyUsed':
+                    def get_last_ref(f):
+                        pcb = f['Used by PCB']
+                        page_id = f['Used by Page ID']
+                        val = pcb.page_table[page_id].get('Last Reference')
+                        return val if val is not None else -1
+                    sorted_f = sorted(used_f, key=get_last_ref)
+                    queue = [f['Frame ID'] for f in sorted_f]
+                elif algo_name == 'LeastFrequentlyUsed':
+                    def get_ref_count(f):
+                        pcb = f['Used by PCB']
+                        page_id = f['Used by Page ID']
+                        return pcb.page_table[page_id].get('Reference Counter', 0)
+                    sorted_f = sorted(used_f, key=get_ref_count)
+                    queue = [f['Frame ID'] for f in sorted_f]
+                elif algo_name == 'MostFrequentlyUsed':
+                    def get_ref_count(f):
+                        pcb = f['Used by PCB']
+                        page_id = f['Used by Page ID']
+                        return pcb.page_table[page_id].get('Reference Counter', 0)
+                    sorted_f = sorted(used_f, key=get_ref_count, reverse=True)
+                    queue = [f['Frame ID'] for f in sorted_f]
             algorithm = {
-                "name": type(algo_instance).__name__,
+                "name": algo_name,
+                "queue": queue
             }
         info["replacement_algorithm"] = algorithm
 
