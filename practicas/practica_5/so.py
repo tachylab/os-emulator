@@ -123,8 +123,7 @@ class Dispatcher: # Es el encargado de hacer el context switch, guardando el est
     def load(self, pcb): # Carga el contexto del proceso asociado al PCB dado por parámetro para poder continuar su ejecución.
         HARDWARE.cpu.pc = pcb.pc
         self.update_tlb_entry(pcb)
-        page_id = pcb.pc // HARDWARE.mmu.frameSize
-        pcb.page_table[page_id]['Reference Bit'] = True
+        HARDWARE.mmu.running_page_table = pcb.page_table
 
     def update_tlb_entry(self, pcb):
         HARDWARE.mmu.resetTLB()
@@ -138,11 +137,7 @@ class Dispatcher: # Es el encargado de hacer el context switch, guardando el est
     def save(self, pcb): # Guarda el contexto del proceso asociado al PCB dado por parámetro y libera la CPU.
         pcb.pc = HARDWARE.cpu.pc
         HARDWARE.cpu.pc = -1
-        page_id = pcb.pc // HARDWARE.mmu.frameSize
-
-        if pcb.state != StatePCB.TERMINATED:
-            pcb.page_table[page_id]['Reference Counter'] += 1
-            pcb.page_table[page_id]['Last Reference'] = HARDWARE.clock.currentTick
+        HARDWARE.mmu.running_page_table = None
 
 
 
@@ -588,16 +583,8 @@ class PageFaultInterruptionHandler(AbstractInterruptionHandler): # Es el Handler
     def execute(self, irq):
         running_pcb = self.kernel.running_pcb
         id_page_to_load = irq.parameters
-        self.update_state_of(running_pcb, id_page_to_load)
         self.kernel.loader.load(running_pcb, id_page_to_load)
         self.kernel.dispatcher.update_tlb_entry(running_pcb)
-
-    def update_state_of(self, pcb, page_id):
-        pcb.page_table[page_id]['Reference Bit'] = True
-        if page_id != 0:
-            previous_page_id = page_id - 1
-            pcb.page_table[previous_page_id]['Reference Counter'] += 1
-            pcb.page_table[previous_page_id]['Last Reference'] = HARDWARE.clock.currentTick - 1
 
 
 
@@ -816,7 +803,7 @@ class Kernel: # Simula el núcleo de un sistema operativo.
         self._loader = Loader(self)
         self._pcb_table = PCBTable()
         self._dispatcher = Dispatcher()
-        self._memory_manager = MemoryManager(SecondChance())
+        self._memory_manager = MemoryManager(MostFrequentlyUsed())
         self._scheduler = PreemptivePriorityScheduler(self)
         self._running_pcb = None
 

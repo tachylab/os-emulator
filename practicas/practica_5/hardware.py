@@ -158,6 +158,7 @@ class MMU():
         self._frameSize = 0
         self._limit = 999
         self._tlb = dict()
+        self._running_page_table = None
 
     @property
     def limit(self):
@@ -175,6 +176,14 @@ class MMU():
     def frameSize(self, frameSize):
         self._frameSize = frameSize
 
+    @property
+    def running_page_table(self):
+        return self._running_page_table
+
+    @running_page_table.setter
+    def running_page_table(self, running_page_table):
+        self._running_page_table = running_page_table
+
     def resetTLB(self):
         self._tlb = dict()
 
@@ -184,29 +193,31 @@ class MMU():
     def fetch(self,  logicalAddress):
         if (logicalAddress > self._limit):
             raise Exception("Invalid Address,  {logicalAddress} is higher than process limit: {limit}".format(limit = self._limit, logicalAddress = logicalAddress))
-        #
-        # calculamos la pagina y el offset correspondiente a la direccion logica recibida 
-        pageId = logicalAddress // self._frameSize
+
+        # calculamos la pagina y el offset correspondiente a la direccion logica recibida
+        page_id = logicalAddress // self._frameSize
         offset = logicalAddress % self._frameSize
-        #
+
         # buscamos la direccion Base del frame donde esta almacenada la pagina
-        frameId = self._tlb[pageId]
+        frameId = self._tlb[page_id]
+
         if frameId is None :
-            pageFaultIRQ = IRQ(PAGE_FAULT_INTERRUPTION_TYPE, pageId)
+            pageFaultIRQ = IRQ(PAGE_FAULT_INTERRUPTION_TYPE, page_id)
             HARDWARE.interruptVector.handle(pageFaultIRQ)
             # una vez resuelto el pageFault, volvemos a buscar en la Page Table
             # ya que la pagina, ahora debe estar cargada si o si
-            frameId = self._tlb[pageId]
-
+            frameId = self._tlb[page_id]
 
         ### setear los flags manejados por el MMU para los algoritmos de seleccion de victima
 
+        self.running_page_table[page_id]['Reference Bit'] = True
+        self.running_page_table[page_id]['Last Reference'] = HARDWARE.clock.currentTick
+        self.running_page_table[page_id]['Reference Counter'] += 1
 
-        #
         ##calculamos la direccion fisica resultante
         frameBaseDir  = self._frameSize * frameId
         physicalAddress = frameBaseDir + offset
-        #
+
         # obtenemos la instrucción alocada en esa direccion
         return self._memory.read(physicalAddress)
 
@@ -220,7 +231,6 @@ class Cpu():
         self._pc = -1
         self._ir = None
         self._enable_stats = False
-
 
     def tick(self, tickNbr):
         self._stats()
