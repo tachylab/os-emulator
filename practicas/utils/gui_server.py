@@ -23,14 +23,24 @@ def serialize_pcb(pcb):
     page_table = {}
     if page_table_raw:
         for page_id, entry in page_table_raw.items():
-            page_table[str(page_id)] = {
-                "frame_id": entry['Frame ID'],
-                "valid": entry['Valid Invalid Bit'],
-                "last_ref": entry['Last Reference'],
-                "ref_bit": entry['Reference Bit'],
-                "ref_counter": entry['Reference Counter'],
-                "dirty": entry['Dirty Bit']
-            }
+            if isinstance(entry, dict):
+                page_table[str(page_id)] = {
+                    "frame_id": entry.get('Frame ID'),
+                    "valid": entry.get('Valid Invalid Bit'),
+                    "last_ref": entry.get('Last Reference'),
+                    "ref_bit": entry.get('Reference Bit'),
+                    "ref_counter": entry.get('Reference Counter'),
+                    "dirty": entry.get('Dirty Bit')
+                }
+            else:
+                page_table[str(page_id)] = {
+                    "frame_id": entry,
+                    "valid": entry is not None,
+                    "last_ref": None,
+                    "ref_bit": False,
+                    "ref_counter": 0,
+                    "dirty": False
+                }
             
     return {
         "pid": pid,
