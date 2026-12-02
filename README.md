@@ -44,4 +44,7 @@ python main.py
 - Debugging concurrency-related issues in the emulated hardware
 
 Based on the emulator skeleton provided by the Operating Systems course staff at UNQ.
+
 Includes a web-based visualizer with a Gantt chart of process execution (built by a teammate)
+
+![GUI](assets/gui.png)
