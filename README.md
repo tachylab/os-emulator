@@ -10,9 +10,9 @@ Each stage adds a core OS concept on top of the previous one, going from simple 
 |---|-------|--------------|
 | 1 | **Batch processing** | Sequential execution of programs and a basic process lifecycle. |
 | 2 | **Multiprogramming** | Multiple processes in memory, interrupt handling (I/O, process termination), PCB table and context switching. |
-| 3 | **CPU scheduling** | Short-term schedulers: FCFS, Priority, Round Robin *(adjust to the ones you implemented)*. |
+| 3 | **CPU scheduling** | Short-term schedulers: FCFS, Preemptive Priority, Non Preemptive Priority, Round Robin,. |
 | 4 | **Paging** | Logical-to-physical address translation with page tables and frame allocation. |
-| 5 | **Demand paging** | Page faults, lazy loading and page replacement *(e.g. FIFO, LRU, Second Chance)*. |
+| 5 | **Demand paging** | Page faults, lazy loading and page replacement. |
 
 ## Project structure
 
